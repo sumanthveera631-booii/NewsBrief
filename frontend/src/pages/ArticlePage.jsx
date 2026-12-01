@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { ArrowLeft, Bookmark, Share2, Sparkles, AlertCircle, ZoomIn, ZoomOut, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, Bookmark, Sparkles, AlertCircle, ZoomIn, ZoomOut, Eye, EyeOff } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
 import { useAuth } from '../context/AuthContext';
 import AIDrawer from '../components/AIDrawer';
+import { apiFetch } from '../utils/api';
 
 export default function ArticlePage() {
   const navigate = useNavigate();
@@ -17,13 +17,15 @@ export default function ArticlePage() {
   const [article, setArticle] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [bookmarking, setBookmarking] = useState(false);
 
-  const [summaryMode, setSummaryMode] = useState('15s'); 
+  const [summaryMode, setSummaryMode] = useState('15s');
   const [fontSize, setFontSize] = useState(18);
   const [focusMode, setFocusMode] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [activeQuizIndex, setActiveQuizIndex] = useState(0);
+  const [selectedQuizOption, setSelectedQuizOption] = useState(null);
   const [showQuizAnswer, setShowQuizAnswer] = useState(false);
 
   const articleRef = useRef(null);
@@ -37,16 +39,18 @@ export default function ArticlePage() {
   useEffect(() => {
     if (status !== 'authenticated' || !id) return;
 
+    let isMounted = true;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
 
-    fetch(`/api/articles/${id}`, { credentials: 'include' })
+    apiFetch(`/api/articles/${id}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error('Briefing not found');
         return res.json();
       })
       .then((data) => {
-        if (data.article) {
+        if (isMounted && data.article) {
           setArticle(data.article);
           if (searchParams.get('ai') === 'true') {
             setIsAiOpen(true);
@@ -54,11 +58,18 @@ export default function ArticlePage() {
         }
       })
       .catch((err) => {
-        setError(err.message || 'Error loading briefing');
+        if (err.name !== 'AbortError' && isMounted) {
+          setError(err.message || 'Error loading briefing');
+        }
       })
       .finally(() => {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       });
+
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
   }, [status, id, searchParams]);
 
   useEffect(() => {
@@ -77,11 +88,11 @@ export default function ArticlePage() {
   }, [article, loading]);
 
   const handleBookmarkToggle = async () => {
-    if (!article) return;
+    if (!article || bookmarking) return;
+    setBookmarking(true);
     try {
-      const res = await fetch('/api/user/bookmark', {
+      const res = await apiFetch('/api/user/bookmark', {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ articleId: article._id }),
       });
@@ -90,6 +101,8 @@ export default function ArticlePage() {
       }
     } catch (err) {
       console.error('Error toggling bookmark:', err);
+    } finally {
+      setBookmarking(false);
     }
   };
 
@@ -97,10 +110,10 @@ export default function ArticlePage() {
 
   if (status === 'loading' || loading) {
     return (
-      <div className="min-h-screen bg-bg-primary text-gray-100 flex items-center justify-center">
+      <div className="min-h-screen bg-[#181715] text-[#EFECE6] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-3 border-brand-primary border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs text-gray-500 font-bold uppercase tracking-wider">Opening Reader...</span>
+          <div className="w-8 h-8 border-3 border-[#C85A32] border-t-transparent rounded-full animate-spin" />
+          <span className="text-xs text-[#8E8980] font-bold uppercase tracking-wider">Opening Reader...</span>
         </div>
       </div>
     );
@@ -108,14 +121,15 @@ export default function ArticlePage() {
 
   if (error || !article) {
     return (
-      <div className="min-h-screen bg-bg-primary text-gray-100 flex items-center justify-center p-6">
-        <div className="max-w-md w-full p-8 rounded-3xl bg-surface-card border border-brand-danger/10 text-center neo-card flex flex-col items-center gap-4">
-          <AlertCircle className="w-10 h-10 text-brand-danger" />
-          <h3 className="text-lg font-bold">Failed to Load Briefing</h3>
-          <p className="text-sm text-gray-400">{error || 'Briefing details could not be retrieved.'}</p>
+      <div className="min-h-screen bg-[#181715] text-[#EFECE6] flex items-center justify-center p-6">
+        <div className="w-full sm:w-[440px] p-8 rounded-2xl neo-card border border-[#D96B6B]/40 text-center flex flex-col items-center gap-4">
+          <AlertCircle className="w-10 h-10 text-[#D96B6B]" />
+          <h3 className="text-lg font-serif font-bold text-[#EFECE6]">Failed to Load Briefing</h3>
+          <p className="text-sm text-[#8E8980]">{error || 'Briefing details could not be retrieved.'}</p>
           <button
+            type="button"
             onClick={() => navigate('/dashboard')}
-            className="px-5 py-2.5 rounded-xl bg-surface-secondary text-xs font-bold border border-white/5 hover:bg-surface-elevated text-gray-200 transition-all cursor-pointer"
+            className="min-h-[40px] px-5 py-2 rounded-lg neo-btn text-xs font-bold cursor-pointer"
           >
             Return to Dashboard
           </button>
@@ -124,235 +138,269 @@ export default function ArticlePage() {
     );
   }
 
+  const hasQuiz = Boolean(article.quiz?.length);
+
   return (
-    <div ref={articleRef} className="min-h-screen bg-bg-primary text-gray-100 pb-28 selection:bg-brand-primary/20">
-      <div className="fixed top-0 left-0 right-0 h-1 z-50 bg-white/5">
-        <div className="h-full bg-brand-primary transition-all duration-100" style={{ width: `${scrollProgress}%` }} />
+    <div ref={articleRef} className="min-h-screen w-full bg-[#181715] text-[#D2CEC6] pb-28 selection:bg-[#C85A32]/30 overflow-x-hidden">
+      <div className="fixed top-0 left-0 right-0 h-1 z-50 bg-[#23211E]">
+        <div className="h-full bg-[#C85A32] transition-all duration-100" style={{ width: `${scrollProgress}%` }} />
       </div>
 
-      <header className="sticky top-0 z-40 w-full px-4 py-3.5 glass-panel border-b border-white/5 flex items-center justify-between">
+      <header className="sticky top-0 z-40 w-full px-4 sm:px-6 lg:px-10 py-3 glass-panel border-b flex items-center justify-between">
         <button
-          onClick={() => navigate(-1)}
-          className="p-2 rounded-xl border border-white/5 hover:bg-white/5 text-gray-400 hover:text-white transition-all active:scale-95 cursor-pointer"
+          type="button"
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/dashboard'))}
+          aria-label="Go back"
+          className="min-h-[40px] min-w-[40px] p-2 rounded-lg neo-btn flex items-center justify-center cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setFocusMode(!focusMode)}
-            className={`p-2 rounded-xl border transition-all hover:bg-white/5 active:scale-95 cursor-pointer ${focusMode ? 'border-brand-primary text-brand-primary bg-brand-primary/5' : 'border-white/5 text-gray-400'}`}
+            className={`min-h-[40px] min-w-[40px] p-2 rounded-lg border transition-colors cursor-pointer flex items-center justify-center ${
+              focusMode
+                ? 'border-[#C85A32] text-[#C85A32] bg-[#C85A32]/15'
+                : 'border-[#36332E] bg-[#23211E] text-[#8E8980] hover:text-[#EFECE6]'
+            }`}
             title="Focus Mode"
           >
             {focusMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
 
           <button
+            type="button"
             onClick={() => setFontSize((prev) => Math.max(14, prev - 2))}
-            className="p-2 rounded-xl border border-white/5 hover:bg-white/5 text-gray-400 active:scale-95 transition-all cursor-pointer"
+            className="min-h-[40px] min-w-[40px] p-2 rounded-lg neo-btn flex items-center justify-center cursor-pointer"
             title="Decrease Text"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
 
           <button
+            type="button"
             onClick={() => setFontSize((prev) => Math.min(26, prev + 2))}
-            className="p-2 rounded-xl border border-white/5 hover:bg-white/5 text-gray-400 active:scale-95 transition-all cursor-pointer"
+            className="min-h-[40px] min-w-[40px] p-2 rounded-lg neo-btn flex items-center justify-center cursor-pointer"
             title="Increase Text"
           >
             <ZoomIn className="w-4 h-4" />
           </button>
 
           <button
+            type="button"
+            disabled={bookmarking}
             onClick={handleBookmarkToggle}
-            className={`p-2 rounded-xl border transition-all hover:bg-white/5 active:scale-95 cursor-pointer ${isBookmarked ? 'border-brand-primary text-brand-primary bg-brand-primary/5' : 'border-white/5 text-gray-400'}`}
+            aria-label="Toggle bookmark"
+            className={`min-h-[40px] min-w-[40px] p-2 rounded-lg border transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center ${
+              isBookmarked
+                ? 'border-[#D4A359] text-[#D4A359] bg-[#D4A359]/15'
+                : 'border-[#36332E] bg-[#23211E] text-[#8E8980] hover:text-[#EFECE6]'
+            }`}
           >
             <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
           </button>
         </div>
       </header>
 
-      {!focusMode && (
-        <div className="w-full max-w-2xl mx-auto px-6 pt-8">
-          <div className="flex items-center justify-between mb-4 text-xs font-bold text-gray-500 uppercase tracking-widest">
-            <span>{article.source}</span>
-            <span>{new Date(article.date).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</span>
-          </div>
+      <div className="w-full px-4 sm:px-6 lg:px-10 pt-8">
+        <div className={`w-full grid grid-cols-1 gap-8 ${hasQuiz && !focusMode ? 'xl:grid-cols-12' : ''}`}>
+          <div className={hasQuiz && !focusMode ? 'xl:col-span-7 min-w-0' : 'w-full min-w-0'}>
+            {!focusMode && (
+              <div className="mb-8">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4 text-xs font-bold text-[#8E8980] uppercase tracking-widest">
+                  <span>{article.source}</span>
+                  <span>{new Date(article.date).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</span>
+                </div>
 
-          <h1 className="text-3xl md:text-4xl font-extrabold font-display text-white leading-tight mb-4 select-text">
-            {article.title}
-          </h1>
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-[#EFECE6] leading-tight mb-4 select-text">
+                  {article.title}
+                </h1>
 
-          <div className="flex gap-2 mb-8">
-            <span className="px-3 py-1 rounded-lg text-xs font-extrabold uppercase bg-brand-danger/10 border border-brand-danger/25 text-brand-danger">
-              Importance: {article.importanceScore} / 100
-            </span>
-            <span className="px-3 py-1 rounded-lg text-xs font-extrabold uppercase bg-brand-success/10 border border-brand-success/25 text-brand-success">
-              Exam Probability: {article.examProbabilityScore}%
-            </span>
-          </div>
+                <div className="flex flex-wrap gap-2 mb-6">
+                  <span className="px-3 py-1 rounded-md text-xs font-extrabold uppercase bg-[#D4A359]/15 border border-[#D4A359]/40 text-[#D4A359] whitespace-nowrap">
+                    IMP {article.importanceScore} / 100
+                  </span>
+                  <span className="px-3 py-1 rounded-md text-xs font-extrabold uppercase bg-[#6D9F71]/15 border border-[#6D9F71]/40 text-[#6D9F71] whitespace-nowrap">
+                    PROB {article.examProbabilityScore}%
+                  </span>
+                </div>
 
-          <div className="flex p-1 bg-surface-secondary rounded-2xl border border-white/5 neo-card mb-8">
-            {[
-              { id: '15s', label: '15-Sec Bullets' },
-              { id: '100w', label: '100-Word summary' },
-              { id: 'deep', label: 'Deep Dive' }
-            ].map((mode) => (
-              <button
-                key={mode.id}
-                onClick={() => setSummaryMode(mode.id)}
-                className={`flex-1 py-3 text-xs font-extrabold uppercase rounded-xl transition-all cursor-pointer ${
-                  summaryMode === mode.id
-                    ? 'bg-brand-primary text-white shadow shadow-brand-primary/20'
-                    : 'text-gray-500 hover:text-gray-300'
-                }`}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="w-full max-w-2xl mx-auto px-6 mt-4 select-text">
-        <motion.div
-          key={summaryMode}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3 }}
-          className="serif-article text-gray-200"
-          style={{ fontSize: `${fontSize}px` }}
-        >
-          {summaryMode === '15s' && (
-            <div className="space-y-4">
-              {article.bulletPoints?.length ? (
-                article.bulletPoints.map((bullet, idx) => (
-                  <div key={idx} className="flex gap-3 items-start">
-                    <span className="w-1.5 h-1.5 rounded-full bg-brand-primary shrink-0 mt-3.5" />
-                    <p className="m-0 leading-relaxed font-medium text-gray-300">{bullet}</p>
-                  </div>
-                ))
-              ) : article.summary15s ? (
-                article.summary15s.split('\n').map((bullet, idx) => (
-                  <div key={idx} className="flex gap-3 items-start">
-                    <span className="w-1.5 h-1.5 rounded-full bg-brand-primary shrink-0 mt-3.5" />
-                    <p className="m-0 leading-relaxed font-medium text-gray-300">{bullet.replace(/^-\s*/, '')}</p>
-                  </div>
-                ))
-              ) : (
-                <p>No 15-second summaries generated for this briefing.</p>
-              )}
-            </div>
-          )}
-
-          {summaryMode === '100w' && (
-            <p className="leading-relaxed font-medium text-gray-300">
-              {article.wordSummary || article.summaries?.oneHundredWord || article.summary100w || 'No 100-word summary available.'}
-            </p>
-          )}
-
-          {summaryMode === 'deep' && (
-            <div 
-              className="leading-relaxed text-gray-300 font-medium"
-              dangerouslySetInnerHTML={{ __html: article.deepDive || article.summaries?.deepDive || article.summaryDeepDive || article.content }}
-            />
-          )}
-        </motion.div>
-      </div>
-
-      {article.quiz?.length > 0 && (
-        <section className="w-full max-w-2xl mx-auto px-6 mt-8">
-          <div className="rounded-3xl bg-surface-secondary border border-white/10 p-6 neo-card">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <h2 className="text-xl font-extrabold text-white">Quiz</h2>
-                <p className="text-xs text-gray-400 mt-1">Test your understanding of this briefing.</p>
-              </div>
-              <span className="text-[11px] uppercase font-bold tracking-[0.25em] text-brand-primary">
-                {activeQuizIndex + 1} / {article.quiz.length}
-              </span>
-            </div>
-
-            <div className="space-y-4">
-              <div className="text-sm text-gray-300 leading-relaxed">
-                {article.quiz[activeQuizIndex].question}
-              </div>
-
-              <div className="grid gap-3">
-                {article.quiz[activeQuizIndex].options.map((option, idx) => {
-                  // Resolve correctAnswer text to index for highlighting
-                  const correctText = String(article.quiz[activeQuizIndex].correctAnswer || '').trim().toLowerCase();
-                  const resolvedCorrectIdx = article.quiz[activeQuizIndex].options.findIndex(
-                    opt => opt.trim().toLowerCase() === correctText
-                  );
-                  const isCorrect = showQuizAnswer && idx === resolvedCorrectIdx;
-                  return (
+                <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-[#23211E] rounded-xl border border-[#36332E]">
+                  {[
+                    { id: '15s', label: '15-Sec Bullets' },
+                    { id: '100w', label: '100-Word Summary' },
+                    { id: 'deep', label: 'Deep Dive' }
+                  ].map((mode) => (
                     <button
-                      key={idx}
+                      key={mode.id}
                       type="button"
-                      onClick={() => setShowQuizAnswer(true)}
-                      className={`w-full text-left rounded-2xl border px-4 py-3 transition-all ${
-                        isCorrect ? 'border-brand-success bg-brand-success/10 text-brand-success' : 'border-white/10 bg-surface-card text-gray-200 hover:bg-surface-elevated'
+                      onClick={() => setSummaryMode(mode.id)}
+                      className={`min-h-[40px] px-2 py-2 text-xs font-extrabold uppercase rounded-lg transition-colors cursor-pointer ${
+                        summaryMode === mode.id
+                          ? 'bg-[#C85A32] text-[#EFECE6]'
+                          : 'text-[#8E8980] hover:text-[#EFECE6] hover:bg-[#181715]'
                       }`}
                     >
-                      <span className="font-medium">{String.fromCharCode(65 + idx)}.</span> {option}
+                      {mode.label}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
+            )}
 
-              {showQuizAnswer && (() => {
-                const correctText = String(article.quiz[activeQuizIndex].correctAnswer || '').trim().toLowerCase();
-                const resolvedIdx = article.quiz[activeQuizIndex].options.findIndex(
-                  opt => opt.trim().toLowerCase() === correctText
-                );
-                return (
-                  <div className="rounded-2xl bg-black/20 border border-white/10 p-4">
-                    <p className="text-sm text-gray-300 font-semibold">Correct answer:</p>
-                    <p className="text-sm text-gray-100 mt-2">
-                      {resolvedIdx >= 0 ? `${String.fromCharCode(65 + resolvedIdx)}. ${article.quiz[activeQuizIndex].options[resolvedIdx]}` : article.quiz[activeQuizIndex].correctAnswer}
-                    </p>
-                    <p className="text-sm text-gray-400 mt-3">{article.quiz[activeQuizIndex].explanation}</p>
+            <div className="p-6 sm:p-8 rounded-2xl neo-card select-text">
+              <div className="serif-article text-[#D2CEC6]" style={{ fontSize: `${fontSize}px` }}>
+                {summaryMode === '15s' && (
+                  <div className="space-y-4">
+                    {article.bulletPoints?.length ? (
+                      article.bulletPoints.map((bullet, idx) => (
+                        <div key={idx} className="flex gap-3 items-start">
+                          <span className="w-2 h-2 rounded-full bg-[#C85A32] shrink-0 mt-3" />
+                          <p className="m-0 leading-relaxed text-[#D2CEC6]">{bullet}</p>
+                        </div>
+                      ))
+                    ) : article.summary15s ? (
+                      article.summary15s.split('\n').map((bullet, idx) => (
+                        <div key={idx} className="flex gap-3 items-start">
+                          <span className="w-2 h-2 rounded-full bg-[#C85A32] shrink-0 mt-3" />
+                          <p className="m-0 leading-relaxed text-[#D2CEC6]">{bullet.replace(/^-\s*/, '')}</p>
+                        </div>
+                      ))
+                    ) : (
+                      <p>No 15-second summaries generated for this briefing.</p>
+                    )}
                   </div>
-                );
-              })()}
+                )}
 
-              <div className="flex flex-wrap gap-3 mt-4">
-                <button
-                  type="button"
-                  disabled={activeQuizIndex === 0}
-                  onClick={() => {
-                    setActiveQuizIndex((prev) => Math.max(0, prev - 1));
-                    setShowQuizAnswer(false);
-                  }}
-                  className="px-4 py-2 rounded-full border border-white/10 text-xs uppercase font-bold tracking-[0.2em] text-gray-300 hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextIndex = activeQuizIndex === article.quiz.length - 1 ? 0 : activeQuizIndex + 1;
-                    setActiveQuizIndex(nextIndex);
-                    setShowQuizAnswer(false);
-                  }}
-                  className="px-4 py-2 rounded-full border border-brand-primary text-xs uppercase font-bold tracking-[0.2em] text-brand-primary bg-brand-primary/5 hover:bg-brand-primary/10"
-                >
-                  {activeQuizIndex === article.quiz.length - 1 ? 'Restart Quiz' : 'Next Question'}
-                </button>
+                {summaryMode === '100w' && (
+                  <p className="leading-relaxed text-[#D2CEC6] m-0">
+                    {article.wordSummary || article.summaries?.oneHundredWord || article.summary100w || 'No 100-word summary available.'}
+                  </p>
+                )}
+
+                {summaryMode === 'deep' && (
+                  <div
+                    className="leading-relaxed text-[#D2CEC6]"
+                    dangerouslySetInnerHTML={{ __html: article.deepDive || article.summaries?.deepDive || article.summaryDeepDive || article.content }}
+                  />
+                )}
               </div>
             </div>
           </div>
-        </section>
-      )}
+
+          {hasQuiz && !focusMode && (
+            <section className="xl:col-span-5 min-w-0">
+              <div className="rounded-2xl neo-card p-6 sticky top-24">
+                <div className="flex items-center justify-between mb-5">
+                  <div>
+                    <h2 className="text-xl font-serif font-bold text-[#EFECE6]">Practice Quiz</h2>
+                    <p className="text-xs text-[#8E8980] mt-1">Test your understanding of this briefing.</p>
+                  </div>
+                  <span className="text-xs uppercase font-bold tracking-widest text-[#D4A359]">
+                    {activeQuizIndex + 1} / {article.quiz.length}
+                  </span>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="text-sm font-serif font-semibold text-[#EFECE6] leading-relaxed">
+                    {article.quiz[activeQuizIndex].question}
+                  </div>
+
+                  <div className="grid gap-2.5">
+                    {article.quiz[activeQuizIndex].options.map((option, idx) => {
+                      const correctText = String(article.quiz[activeQuizIndex].correctAnswer || '').trim().toLowerCase();
+                      const resolvedCorrectIdx = article.quiz[activeQuizIndex].options.findIndex(
+                        (opt) => opt.trim().toLowerCase() === correctText
+                      );
+                      const isCorrect = showQuizAnswer && idx === resolvedCorrectIdx;
+                      const isWrongSelected = showQuizAnswer && selectedQuizOption === idx && !isCorrect;
+
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={showQuizAnswer}
+                          onClick={() => {
+                            setSelectedQuizOption(idx);
+                            setShowQuizAnswer(true);
+                          }}
+                          className={`w-full min-h-[44px] text-left rounded-lg border px-4 py-3 text-sm transition-colors cursor-pointer ${
+                            isCorrect
+                              ? 'border-[#6D9F71] bg-[#6D9F71]/15 text-[#6D9F71]'
+                              : isWrongSelected
+                              ? 'border-[#D96B6B] bg-[#D96B6B]/15 text-[#D96B6B]'
+                              : 'border-[#36332E] bg-[#181715] text-[#D2CEC6] hover:border-[#4A453E]'
+                          }`}
+                        >
+                          <span className="font-bold text-[#EFECE6]">{String.fromCharCode(65 + idx)}.</span> {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {showQuizAnswer && (() => {
+                    const correctText = String(article.quiz[activeQuizIndex].correctAnswer || '').trim().toLowerCase();
+                    const resolvedIdx = article.quiz[activeQuizIndex].options.findIndex(
+                      (opt) => opt.trim().toLowerCase() === correctText
+                    );
+                    return (
+                      <div className="rounded-xl bg-[#181715] border border-[#36332E] p-4">
+                        <p className="text-xs uppercase tracking-wider text-[#6D9F71] font-bold">Correct answer</p>
+                        <p className="text-sm text-[#EFECE6] mt-1.5 font-semibold">
+                          {resolvedIdx >= 0
+                            ? `${String.fromCharCode(65 + resolvedIdx)}. ${article.quiz[activeQuizIndex].options[resolvedIdx]}`
+                            : article.quiz[activeQuizIndex].correctAnswer}
+                        </p>
+                        <p className="text-xs text-[#D2CEC6] mt-2.5 leading-relaxed">
+                          {article.quiz[activeQuizIndex].explanation}
+                        </p>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="flex flex-wrap gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={activeQuizIndex === 0}
+                      onClick={() => {
+                        setActiveQuizIndex((prev) => Math.max(0, prev - 1));
+                        setSelectedQuizOption(null);
+                        setShowQuizAnswer(false);
+                      }}
+                      className="min-h-[40px] px-4 py-2 rounded-lg neo-btn text-xs uppercase font-bold tracking-wider disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextIndex = activeQuizIndex === article.quiz.length - 1 ? 0 : activeQuizIndex + 1;
+                        setActiveQuizIndex(nextIndex);
+                        setSelectedQuizOption(null);
+                        setShowQuizAnswer(false);
+                      }}
+                      className="min-h-[40px] px-4 py-2 rounded-lg border border-[#C85A32]/60 text-xs uppercase font-bold tracking-wider text-[#EFECE6] bg-[#C85A32]/20 hover:bg-[#C85A32] transition-colors cursor-pointer"
+                    >
+                      {activeQuizIndex === article.quiz.length - 1 ? 'Restart Quiz' : 'Next Question'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
 
       <div className="fixed bottom-6 right-6 z-40">
         <button
+          type="button"
           onClick={() => setIsAiOpen(true)}
-          className="w-14 h-14 rounded-full bg-brand-primary text-white flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all glow-active cursor-pointer"
+          className="w-14 h-14 rounded-full bg-[#C85A32] border border-[#36332E] text-[#EFECE6] flex items-center justify-center hover:opacity-90 active:scale-95 transition-all cursor-pointer"
           title="Open AI Panel"
         >
-          <Sparkles className="w-6 h-6 fill-current text-white" />
+          <Sparkles className="w-6 h-6 text-[#D4A359]" />
         </button>
       </div>
 

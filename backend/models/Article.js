@@ -26,6 +26,13 @@ const ArticleSchema = new mongoose.Schema({
   content: { type: String, required: true },
   importanceScore: { type: Number, required: true, min: 1, max: 100 },
   examProbabilityScore: { type: Number, required: true, min: 1, max: 100 },
+  imp: { type: Number, min: 1, max: 100 },
+  prob: { type: Number, min: 1, max: 100 },
+  examMetrics: {
+    UPSC: { imp: Number, prob: Number, pyqTopic: String },
+    Banking: { imp: Number, prob: Number, pyqTopic: String },
+    'SSC CGL': { imp: Number, prob: Number, pyqTopic: String }
+  },
   examSyllabusTags: [{ type: String }],
   categories: [{ type: String, enum: ['upsc', 'banking', 'ssc_cgl'] }],
   bulletPoints: [{ type: String, default: '' }],
@@ -46,7 +53,7 @@ const ArticleSchema = new mongoose.Schema({
   revisionNotes: { type: String },
   exams: [{ 
     type: String, 
-    enum: ['UPSC', 'BANKING', 'SSC']
+    enum: ['UPSC', 'Banking', 'SSC CGL', 'BANKING', 'SSC']
   }]
 }, {
   timestamps: true

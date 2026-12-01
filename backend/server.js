@@ -11,14 +11,28 @@ const { scheduleDailyScrape, ensureInitialScrape } = require('./cron/pipeline');
 
 // Initialize Express app
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 // Passport Config
 require('./config/passport');
 
+const allowedOrigins = new Set(
+  [
+    process.env.CLIENT_URL ? process.env.CLIENT_URL.trim().replace(/\/+$/, '') : null,
+    process.env.NODE_ENV !== 'production' ? 'http://localhost:5173' : null,
+    process.env.NODE_ENV !== 'production' ? 'http://127.0.0.1:5173' : null
+  ].filter(Boolean)
+);
+
 // Middleware — must be set up BEFORE routes
 app.use(cors({
-  origin: (process.env.CLIENT_URL || 'http://localhost:5173').trim(),
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ''))) {
+      return callback(null, true);
+    }
+    return callback(new Error(`CORS blocked for origin: ${origin}`));
+  },
   credentials: true,
 }));
 app.use(express.json());
@@ -29,12 +43,13 @@ app.use(session({
   secret: process.env.SESSION_SECRET || 'fallback_secret_key',
   resave: false,
   saveUninitialized: false,
+  proxy: true,
   store: MongoStore.create({ mongoUrl: process.env.MONGODB_URI }),
   cookie: {
-    secure: process.env.NODE_ENV === 'production',
     httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
     sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-    maxAge: 1000 * 60 * 60 * 24 * 7 // 7 days
+    maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
   }
 }));
 

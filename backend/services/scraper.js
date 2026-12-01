@@ -2,7 +2,8 @@ const RSSParser = require('rss-parser');
 const cheerio = require('cheerio');
 const axios = require('axios');
 const { Resend } = require('resend');
-const { askAI } = require('./ai');
+const { askAI, classifyExamCategories, normalizeExamCategories, categoriesToExamLabels } = require('./ai');
+const { calculatePyqScores, normalizeExamMetrics } = require('../config/pyqPatterns');
 const Article = require('../models/Article');
 
 const parser = new RSSParser();
@@ -37,13 +38,6 @@ function getIstDate(date) {
   const istOffset = 5.5 * 60 * 60 * 1000;
   const istDate = new Date(utcMillis + istOffset);
   return istDate.toISOString().slice(0, 10);
-}
-
-function getIstToday() {
-  const nowUtc = new Date();
-  const istOffset = 5.5 * 60 * 60 * 1000;
-  const istNow = new Date(nowUtc.getTime() + istOffset);
-  return istNow.toISOString().slice(0, 10);
 }
 
 async function extractArticleBody(url) {
@@ -163,24 +157,6 @@ function deduplicateByUrl(articles) {
   return Array.from(new Map(articles.map((article) => [article.sourceUrl, article])).values());
 }
 
-function normalizeCategories(categoryTags = []) {
-  const normalized = new Set();
-  categoryTags.forEach((tag) => {
-    if (!tag || typeof tag !== 'string') return;
-    const lower = tag.toLowerCase();
-    if (lower.includes('bank') || lower.includes('monetary') || lower.includes('inflation') || lower.includes('currency') || lower.includes('reserve') || lower.includes('interest') || lower.includes('finance') || lower.includes('rbi') || lower.includes('banking')) {
-      normalized.add('banking');
-    }
-    if (lower.includes('ssc') || lower.includes('cgl') || lower.includes('award') || lower.includes('sports') || lower.includes('appointment') || lower.includes('general knowledge') || lower.includes('gk') || lower.includes('festival') || lower.includes('history') || lower.includes('culture')) {
-      normalized.add('ssc_cgl');
-    }
-    if (lower.includes('policy') || lower.includes('foreign') || lower.includes('diplomacy') || lower.includes('governance') || lower.includes('international') || lower.includes('geopolitics') || lower.includes('constitution') || lower.includes('environment') || lower.includes('defense') || lower.includes('upsc')) {
-      normalized.add('upsc');
-    }
-  });
-  return Array.from(normalized);
-}
-
 async function runDailyScrapePipeline() {
   console.log('[PIPELINE STARTED] Running daily scraping pipeline...');
   const istToday = getIstDate(new Date());
@@ -209,9 +185,14 @@ async function runDailyScrapePipeline() {
     const summary100w = aiData.wordSummary || aiData.summaries?.oneHundredWord || aiData.summary100w || fallbackSummary100w;
     const summaryDeepDive = aiData.deepDive || aiData.summaries?.deepDive || aiData.summaryDeepDive || fallbackSummaryDeepDive;
 
-    const categories = Array.isArray(aiData.categories) && aiData.categories.length > 0
-      ? aiData.categories.map((cat) => cat.toLowerCase())
-      : normalizeCategories(articleMeta.exams);
+    const aiCategories = normalizeExamCategories(aiData.categories);
+    const categories = aiCategories.length > 0
+      ? aiCategories
+      : classifyExamCategories(articleMeta.title, articleMeta.content);
+    const exams = categoriesToExamLabels(categories);
+    const examMetrics = normalizeExamMetrics(aiData.examMetrics, articleMeta.title, articleMeta.content);
+    const primaryExam = exams[0] || 'UPSC';
+    const primaryMetrics = examMetrics[primaryExam] || examMetrics.UPSC;
 
     return {
       title: articleMeta.title,
@@ -222,8 +203,11 @@ async function runDailyScrapePipeline() {
       publishedDate: articleMeta.publishedDate,
       imageUrl: articleMeta.imageUrl,
       content: articleMeta.content,
-      importanceScore: aiData.importanceScore || 50,
-      examProbabilityScore: aiData.examProbabilityScore || 50,
+      imp: primaryMetrics.imp,
+      prob: primaryMetrics.prob,
+      importanceScore: Number(aiData.importanceScore) || primaryMetrics.imp,
+      examProbabilityScore: Number(aiData.examProbabilityScore) || primaryMetrics.prob,
+      examMetrics,
       examSyllabusTags: aiData.examSyllabusTags || [],
       categories,
       bulletPoints: aiData.bulletPoints || [],
@@ -252,7 +236,7 @@ async function runDailyScrapePipeline() {
         correctAnswer: String(q.correctAnswer || ''),
         explanation: q.explanation
       })).filter(q => q.question && q.options && q.options.length >= 2 && q.correctAnswer && q.explanation),
-      exams: articleMeta.exams,
+      exams,
       aiError: aiError ? aiError.message || String(aiError) : undefined,
       aiRawResponse: aiError ? '' : undefined
     };
@@ -264,7 +248,6 @@ async function runDailyScrapePipeline() {
     const uniqueExists = await Article.findOne({ link: articleLink });
     if (uniqueExists) {
       totalDeduplicated++;
-      console.log(`[DEDUP SKIP] Already in DB: ${articleMeta.title}`);
       continue;
     }
 
@@ -284,6 +267,11 @@ Your output must be valid JSON with these keys only:
 {
   "importanceScore": number (1-100),
   "examProbabilityScore": number (1-100),
+  "examMetrics": {
+    "UPSC": { "imp": number (15-96), "prob": number (10-94), "pyqTopic": string },
+    "Banking": { "imp": number (15-96), "prob": number (10-94), "pyqTopic": string },
+    "SSC CGL": { "imp": number (15-96), "prob": number (10-94), "pyqTopic": string }
+  },
   "examSyllabusTags": [string],
   "categories": [string],
   "bulletPoints": [string],
@@ -328,9 +316,11 @@ Instructions:
       articleRecord = buildArticleRecord(articleMeta, aiData, null);
     } catch (err) {
       console.error(`AI Generation failed for ${articleMeta.title}:`, err.message);
+      const fallbackMetrics = calculatePyqScores(articleMeta.title, articleMeta.content);
       articleRecord = buildArticleRecord(articleMeta, {
         examSyllabusTags: [],
-        categories: normalizeCategories(articleMeta.exams),
+        categories: classifyExamCategories(articleMeta.title, articleMeta.content),
+        examMetrics: fallbackMetrics,
         bulletPoints: [],
         wordSummary: '',
         deepDive: '',

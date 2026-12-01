@@ -1,4 +1,83 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { calculatePyqScores, normalizeExamMetrics } = require('../config/pyqPatterns');
+
+const CATEGORY_TO_EXAM_LABEL = {
+  upsc: 'UPSC',
+  banking: 'Banking',
+  ssc_cgl: 'SSC CGL'
+};
+
+const EXAM_KEYWORDS = {
+  upsc: [
+    'upsc', 'policy', 'governance', 'parliament', 'bill', 'act', 'constitution',
+    'supreme court', 'high court', 'judiciary', 'amendment', 'federalism',
+    'international', 'bilateral', 'multilateral', 'diplomacy', 'geopolitics',
+    'foreign', 'treaty', 'summit', 'g20', 'brics', 'united nations',
+    'environment', 'climate', 'biodiversity', 'wildlife', 'conservation',
+    'defense', 'security', 'niti aayog', 'commission', 'committee', 'editorial',
+    'election', 'ministry', 'infrastructure', 'social justice'
+  ],
+  banking: [
+    'rbi', 'reserve bank', 'repo rate', 'reverse repo', 'monetary policy', 'mpc',
+    'sebi', 'banking', 'bank', 'nbfc', 'inflation', 'cpi', 'wpi', 'gdp',
+    'fiscal', 'budget', 'rupee', 'forex', 'fdi', 'stock', 'nifty', 'sensex',
+    'bond', 'insurance', 'irdai', 'nabard', 'sidbi', 'upi', 'npci', 'fintech',
+    'credit', 'loan', 'merger', 'economy', 'economic', 'finance ministry', 'gst', 'tax'
+  ],
+  ssc_cgl: [
+    'ssc', 'award', 'prize', 'nobel', 'bharat ratna', 'padma', 'oscar',
+    'sports', 'olympic', 'cricket', 'chess', 'badminton', 'football',
+    'tournament', 'medal', 'championship', 'appointment', 'appointed',
+    'chief minister', 'governor', 'scheme', 'yojana', 'mission', 'exercise',
+    'military exercise', 'joint exercise', 'festival', 'heritage', 'unesco',
+    'book', 'author', 'index', 'ranking', 'isro', 'drdo', 'launch', 'static gk'
+  ]
+};
+
+/**
+ * Normalize arbitrary exam/category strings to canonical category keys.
+ */
+function normalizeExamCategories(rawCategories = []) {
+  if (!Array.isArray(rawCategories)) return [];
+  const normalized = new Set();
+
+  for (const item of rawCategories) {
+    if (!item || typeof item !== 'string') continue;
+    const val = item.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (val === 'upsc' || val.includes('upsc')) normalized.add('upsc');
+    if (val === 'banking' || val.includes('bank') || val.includes('rbi')) normalized.add('banking');
+    if (val === 'ssc' || val === 'ssc_cgl' || val.includes('ssc')) normalized.add('ssc_cgl');
+  }
+
+  return Array.from(normalized);
+}
+
+/**
+ * Lightweight keyword classifier used when AI fails or omits categories.
+ */
+function classifyExamCategories(title = '', text = '') {
+  const haystack = `${title} ${text}`.toLowerCase();
+  const scores = { upsc: 0, banking: 0, ssc_cgl: 0 };
+
+  for (const [category, keywords] of Object.entries(EXAM_KEYWORDS)) {
+    for (const kw of keywords) {
+      if (haystack.includes(kw)) {
+        scores[category] += 1;
+      }
+    }
+  }
+
+  const matched = Object.entries(scores)
+    .filter(([, score]) => score > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([category]) => category);
+
+  return matched.length > 0 ? matched : ['upsc'];
+}
+
+function categoriesToExamLabels(categories = []) {
+  return normalizeExamCategories(categories).map((cat) => CATEGORY_TO_EXAM_LABEL[cat]).filter(Boolean);
+}
 
 // 4. Robust Sanitization Utility
 function cleanAndParseJSON(rawResponse) {
@@ -39,6 +118,11 @@ STRICT OVERLAP RULES:
 Your response must be an absolute, raw JSON object (with no markdown wrappers) matching this exact schema structure:
 {
   "categories": ["upsc" | "banking" | "ssc_cgl"],
+  "examMetrics": {
+    "UPSC": { "imp": 15-96, "prob": 10-94, "pyqTopic": "Polity | Economy | Environment | IR | Science & Tech" },
+    "Banking": { "imp": 15-96, "prob": 10-94, "pyqTopic": "RBI / Monetary Policy | Financial Mergers | Economic Indices | Schemes" },
+    "SSC CGL": { "imp": 15-96, "prob": 10-94, "pyqTopic": "Awards / Books | Sports | Appointments / Summits | Static GK / Culture" }
+  },
   "bulletPoints": ["Sentence 1", "Sentence 2", "Sentence 3", "Sentence 4"],
   "wordSummary": "A concise 100-word explanation of the core event.",
   "deepDive": "Structured markdown breaking down: Background, Current Conflict/Issue, Future Outlook.",
@@ -53,6 +137,24 @@ Your response must be an absolute, raw JSON object (with no markdown wrappers) m
 }
 Do not invent facts. Stick strictly to the article content.
 CRITICAL: You must output valid JSON. Any newlines inside string values MUST be escaped as \\n. Do NOT use literal newlines inside string values.`;
+
+function formatEnrichedOutput(parsed, title, rawText) {
+  const categories = normalizeExamCategories(parsed.categories);
+  const resolvedCategories = categories.length > 0 ? categories : classifyExamCategories(title, rawText);
+  const examMetrics = normalizeExamMetrics(parsed.examMetrics, title, rawText);
+  const primaryExam = CATEGORY_TO_EXAM_LABEL[resolvedCategories[0]] || 'UPSC';
+  const primary = examMetrics[primaryExam] || examMetrics.UPSC;
+
+  return {
+    ...parsed,
+    categories: resolvedCategories,
+    examMetrics,
+    imp: primary.imp,
+    prob: primary.prob,
+    importanceScore: Number(parsed.importanceScore) || primary.imp,
+    examProbabilityScore: Number(parsed.examProbabilityScore) || primary.prob
+  };
+}
 
 // 2. High-Availability Fallback Architecture
 async function generateEnrichedContentWithFallback(title, rawText) {
@@ -84,7 +186,7 @@ async function generateEnrichedContentWithFallback(title, rawText) {
     if (!response.ok) throw new Error(data.error?.message || 'Groq request failed');
     if (!data.choices?.[0]?.message?.content) throw new Error('Malformed Groq response');
 
-    return cleanAndParseJSON(data.choices[0].message.content);
+    return formatEnrichedOutput(cleanAndParseJSON(data.choices[0].message.content), title, rawText);
   } catch (groqError) {
     console.warn(`[AI Warning] Groq Tier Failed. Falling back to Mistral... Details: ${groqError.message}`);
   }
@@ -114,14 +216,14 @@ async function generateEnrichedContentWithFallback(title, rawText) {
     if (!response.ok) throw new Error(data.error?.message || 'Mistral request failed');
     if (!data.choices?.[0]?.message?.content) throw new Error('Malformed Mistral response');
 
-    return cleanAndParseJSON(data.choices[0].message.content);
+    return formatEnrichedOutput(cleanAndParseJSON(data.choices[0].message.content), title, rawText);
   } catch (mistralError) {
     console.warn(`[AI Warning] Mistral Tier Failed. Falling back to Gemini... Details: ${mistralError.message}`);
   }
 
   // Tier 3 (Tertiary - Gemini)
   try {
-    const geminiKey = process.env.GEMINI_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_1;
     if (!geminiKey) throw new Error('GEMINI_API_KEY not configured');
 
     const genAI = new GoogleGenerativeAI(geminiKey);
@@ -136,14 +238,24 @@ async function generateEnrichedContentWithFallback(title, rawText) {
       generationConfig: { temperature: 0.2 }
     });
 
-    return cleanAndParseJSON(result.response.text());
+    return formatEnrichedOutput(cleanAndParseJSON(result.response.text()), title, rawText);
   } catch (geminiError) {
     console.error(`[AI Error] Gemini Tier Failed. All providers exhausted! Details: ${geminiError.message}`);
     
-    // 5. Circuit Breaker / Failure Insulation
+    // 5. Circuit Breaker / Failure Insulation with deterministic PYQ scorer
+    const categories = classifyExamCategories(title, rawText);
+    const examMetrics = calculatePyqScores(title, rawText);
+    const primaryExam = CATEGORY_TO_EXAM_LABEL[categories[0]] || 'UPSC';
+    const primary = examMetrics[primaryExam] || examMetrics.UPSC;
+
     return {
       aiEnriched: false,
-      categories: ['upsc', 'banking', 'ssc_cgl'],
+      categories,
+      examMetrics,
+      imp: primary.imp,
+      prob: primary.prob,
+      importanceScore: primary.imp,
+      examProbabilityScore: primary.prob,
       bulletPoints: ["AI enrichment temporarily unavailable due to capacity limits.", "Please read the full raw article below."],
       wordSummary: "Summarization failed because all 3 AI providers (Groq, Mistral, Gemini) exhausted their quotas or timed out. The system has preserved the original article content.",
       deepDive: "Deep dive unavailable.",
@@ -176,5 +288,8 @@ async function askAI(legacyPrompt) {
 module.exports = { 
   generateEnrichedContentWithFallback, 
   askAI,
-  cleanAndParseJSON
+  cleanAndParseJSON,
+  normalizeExamCategories,
+  classifyExamCategories,
+  categoriesToExamLabels
 };

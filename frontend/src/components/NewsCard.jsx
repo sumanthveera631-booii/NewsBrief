@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { Bookmark, Share2, Calendar, Sparkles } from 'lucide-react';
-import { useAppStore } from '../store/appStore';
+import { useAppStore, formatExamLabel } from '../store/appStore';
+import { apiFetch } from '../utils/api';
 
 export default function NewsCard({ article, onBookmarkToggle }) {
   const navigate = useNavigate();
-  const { bookmarkedIds, toggleBookmark } = useAppStore();
+  const { bookmarkedIds, toggleBookmark, examPreference } = useAppStore();
+  const [bookmarking, setBookmarking] = useState(false);
   const [savingRevision, setSavingRevision] = useState(false);
   const [revisionScheduled, setRevisionScheduled] = useState(false);
   const [shareText, setShareText] = useState('Share');
@@ -15,10 +16,11 @@ export default function NewsCard({ article, onBookmarkToggle }) {
 
   const handleBookmark = async (e) => {
     e.stopPropagation();
+    if (bookmarking) return;
+    setBookmarking(true);
     try {
-      const res = await fetch('/api/user/bookmark', {
+      const res = await apiFetch('/api/user/bookmark', {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ articleId: article._id }),
       });
@@ -28,6 +30,8 @@ export default function NewsCard({ article, onBookmarkToggle }) {
       }
     } catch (err) {
       console.error('Error bookmarking:', err);
+    } finally {
+      setBookmarking(false);
     }
   };
 
@@ -36,9 +40,8 @@ export default function NewsCard({ article, onBookmarkToggle }) {
     if (revisionScheduled) return;
     setSavingRevision(true);
     try {
-      const res = await fetch('/api/revision/schedule', {
+      const res = await apiFetch('/api/revision/schedule', {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ articleId: article._id, intervalDays: 1 }),
       });
@@ -59,16 +62,22 @@ export default function NewsCard({ article, onBookmarkToggle }) {
       try {
         await navigator.share({
           title: article.title,
-          text: `Check out this exam briefing on NewsBrief:`,
+          text: 'Check out this exam briefing on NewsBrief:',
           url: shareUrl
         });
       } catch (err) {
-        console.log('Error sharing:', err);
+        if (err?.name !== 'AbortError') {
+          console.error('Error sharing:', err);
+        }
       }
-    } else {
-      navigator.clipboard.writeText(shareUrl);
-      setShareText('Copied!');
-      setTimeout(() => setShareText('Share'), 2000);
+    } else if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareText('Copied!');
+        setTimeout(() => setShareText('Share'), 2000);
+      } catch {
+        // Ignore clipboard permission errors
+      }
     }
   };
 
@@ -81,17 +90,20 @@ export default function NewsCard({ article, onBookmarkToggle }) {
     navigate(`/article/${article._id}?ai=true`);
   };
 
-  const importanceColor = 
-    article.importanceScore >= 80 
-      ? 'text-brand-danger bg-brand-danger/10 border-brand-danger/20' 
-      : article.importanceScore >= 50 
-      ? 'text-brand-warning bg-brand-warning/10 border-brand-warning/20' 
-      : 'text-brand-info bg-brand-info/10 border-brand-info/20';
+  const activeExam = formatExamLabel(examPreference);
+  const activeMetrics = article.examMetrics?.[activeExam];
+  const impScore = activeMetrics?.imp ?? article.imp ?? article.importanceScore;
+  const probScore = activeMetrics?.prob ?? article.prob ?? article.examProbabilityScore;
 
-  const probColor = 
-    article.examProbabilityScore >= 85 
-      ? 'text-brand-success bg-brand-success/10 border-brand-success/20' 
-      : 'text-brand-primary bg-brand-primary/10 border-brand-primary/20';
+  const importanceColor =
+    impScore >= 80
+      ? 'text-[#C85A32] bg-[#C85A32]/15 border-[#C85A32]/40'
+      : 'text-[#D4A359] bg-[#D4A359]/15 border-[#D4A359]/40';
+
+  const probColor =
+    probScore >= 85
+      ? 'text-[#6D9F71] bg-[#6D9F71]/15 border-[#6D9F71]/40'
+      : 'text-[#D2CEC6] bg-[#181715] border-[#36332E]';
 
   const previewText = article.bulletPoints?.length
     ? article.bulletPoints.join(' ')
@@ -105,14 +117,12 @@ export default function NewsCard({ article, onBookmarkToggle }) {
     : 'Brief summary';
 
   return (
-    <motion.div
-      layout
+    <article
       onClick={handleCardClick}
-      className="w-full rounded-2xl bg-surface-card border border-white/5 hover:border-white/10 transition-all duration-300 hover:-translate-y-1 cursor-pointer neo-card overflow-hidden"
-      whileHover={{ y: -3 }}
+      className="min-w-0 h-full w-full rounded-2xl bg-[#23211E] border border-[#36332E] hover:border-[#524C44] transition-colors duration-150 cursor-pointer flex flex-col justify-between"
     >
       {article.imageUrl ? (
-        <div className="w-full h-40 relative bg-surface-elevated overflow-hidden">
+        <div className="w-full h-44 relative bg-[#181715] rounded-t-2xl overflow-hidden shrink-0 border-b border-[#36332E]">
           <img
             src={article.imageUrl}
             alt={article.title}
@@ -122,106 +132,103 @@ export default function NewsCard({ article, onBookmarkToggle }) {
               e.target.src = 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?q=80&w=800';
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-surface-card/80 to-transparent" />
-          <div className="absolute bottom-3 left-3 rounded-full bg-black/40 px-3 py-1 text-[10px] uppercase tracking-[0.2em] text-white backdrop-blur-sm">
+          <div className="absolute inset-0 bg-gradient-to-t from-[#181715]/85 to-transparent" />
+          <span className="absolute bottom-3 left-3 rounded-md bg-[#181715]/90 border border-[#36332E] px-2.5 py-1 text-[10px] font-sans font-bold uppercase tracking-[0.14em] text-[#EFECE6]">
             {article.source}
-          </div>
+          </span>
         </div>
       ) : (
-        <div className="w-full h-40 bg-surface-elevated flex items-center justify-center text-gray-500 text-xs uppercase tracking-[0.2em]">
-          Live media unavailable
+        <div className="w-full h-36 bg-[#181715] rounded-t-2xl border-b border-[#36332E] flex items-center justify-center text-[#8E8980] text-xs font-sans uppercase tracking-[0.18em] shrink-0">
+          {article.source || 'Editorial Brief'}
         </div>
       )}
 
-      <div className="p-5 flex flex-col flex-1">
-        {/* Top Details */}
-        <div className="flex justify-between items-center mb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-lg bg-surface-elevated border border-white/10 flex items-center justify-center text-[10px] font-bold text-gray-400">
-              {article.source ? article.source.charAt(0) : 'N'}
-            </div>
-            <div>
-              <span className="text-xs font-bold text-gray-300 font-display block leading-none">{article.source || 'News Source'}</span>
-              <span className="text-[9px] text-gray-500 font-semibold uppercase mt-0.5 block">
-                {new Date(article.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+      <div className="p-5 flex flex-col flex-1 justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <span className="text-[11px] font-sans text-[#8E8980] font-semibold uppercase tracking-wider">
+              {new Date(article.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+            </span>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <span className={`px-2.5 py-1 rounded-md text-[10px] font-sans font-extrabold uppercase border whitespace-nowrap shrink-0 ${importanceColor}`}>
+                IMP {impScore}
+              </span>
+              <span className={`px-2.5 py-1 rounded-md text-[10px] font-sans font-extrabold uppercase border whitespace-nowrap shrink-0 ${probColor}`}>
+                PROB {probScore}%
               </span>
             </div>
           </div>
 
-          <div className="flex gap-1.5">
-            <span className={`px-2 py-0.5 rounded-md text-[9px] font-extrabold uppercase border ${importanceColor}`}>
-              Imp {article.importanceScore}
-            </span>
-            <span className={`px-2 py-0.5 rounded-md text-[9px] font-extrabold uppercase border ${probColor}`}>
-              Prob {article.examProbabilityScore}%
-            </span>
-          </div>
-        </div>
-
-        {/* Headline & Read Time */}
-        <div className="flex-1 mb-4">
-          <h3 className="text-base font-extrabold text-gray-100 font-display leading-snug line-clamp-2 mb-2 hover:text-brand-primary transition-colors">
+          <h3 className="text-lg font-serif font-bold text-[#EFECE6] leading-snug line-clamp-2 min-h-[3.1rem] mb-2.5 hover:text-[#C85A32] transition-colors">
             {article.title}
           </h3>
-          <p className="text-sm text-gray-300 leading-relaxed line-clamp-4 mb-3">
+          <p className="text-sm font-serif text-[#D2CEC6] leading-relaxed line-clamp-3 mb-3">
             {previewText}
           </p>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] text-gray-500 font-semibold uppercase tracking-wider">
+          <div className="flex items-center gap-2 flex-wrap font-sans">
+            <span className="text-[11px] text-[#8E8980] font-semibold uppercase tracking-wider">
               {previewLabel}
             </span>
-            <span className="text-[10px] text-gray-500">•</span>
-            <span className="text-[10px] text-brand-secondary font-bold uppercase tracking-wider">
+            <span className="text-[11px] text-[#8E8980]">•</span>
+            <span className="text-[11px] text-[#D4A359] font-bold uppercase tracking-wider">
               3 MIN READ
             </span>
           </div>
         </div>
 
-        {/* Bottom Actions */}
-        <div className="flex items-center justify-between pt-3 border-t border-white/5 mt-auto">
-          <div className="flex items-center gap-1">
+        <div className="w-full flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#36332E] mt-auto">
+          <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={handleBookmark}
-              className={`p-2 rounded-xl border transition-all hover:bg-white/5 active:scale-95 cursor-pointer ${
-                isBookmarked 
-                  ? 'border-brand-primary/30 text-brand-primary bg-brand-primary/5' 
-                  : 'border-white/5 text-gray-400'
+              disabled={bookmarking}
+              className={`min-h-[40px] min-w-[40px] p-2 rounded-lg border transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center shrink-0 ${
+                isBookmarked
+                  ? 'border-[#D4A359] text-[#D4A359] bg-[#D4A359]/15'
+                  : 'border-[#36332E] bg-[#181715] text-[#8E8980] hover:text-[#EFECE6]'
               }`}
               title="Bookmark"
+              aria-label="Bookmark article"
             >
               <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
             </button>
 
             <button
+              type="button"
               onClick={handleSaveRevision}
               disabled={savingRevision}
-              className={`p-2 rounded-xl border transition-all hover:bg-white/5 active:scale-95 cursor-pointer ${
-                revisionScheduled 
-                  ? 'border-brand-success/30 text-brand-success bg-brand-success/5' 
-                  : 'border-white/5 text-gray-400'
+              className={`min-h-[40px] min-w-[40px] p-2 rounded-lg border transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center shrink-0 ${
+                revisionScheduled
+                  ? 'border-[#6D9F71] text-[#6D9F71] bg-[#6D9F71]/15'
+                  : 'border-[#36332E] bg-[#181715] text-[#8E8980] hover:text-[#EFECE6]'
               }`}
               title={revisionScheduled ? 'Scheduled for Revision' : 'Schedule Revision'}
+              aria-label="Schedule revision"
             >
-              <Calendar className={`w-4 h-4 ${revisionScheduled ? 'text-brand-success' : ''}`} />
+              <Calendar className="w-4 h-4" />
             </button>
 
             <button
+              type="button"
               onClick={handleShare}
-              className="p-2 rounded-xl border border-white/5 hover:bg-white/5 text-gray-400 active:scale-95 transition-all cursor-pointer"
-              title="Share"
+              className="min-h-[40px] min-w-[40px] p-2 rounded-lg border border-[#36332E] bg-[#181715] text-[#8E8980] hover:text-[#EFECE6] transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              title={shareText}
+              aria-label="Share article"
             >
               <Share2 className="w-4 h-4" />
             </button>
           </div>
 
           <button
+            type="button"
             onClick={handleAIExplain}
-            className="px-3 py-1.5 rounded-xl border border-brand-primary/20 bg-brand-primary/5 text-[10px] font-extrabold uppercase text-brand-primary flex items-center gap-1 hover:bg-brand-primary/10 transition-all active:scale-95 cursor-pointer"
+            className="min-h-[40px] px-3.5 py-2 rounded-lg border border-[#C85A32]/50 bg-[#C85A32]/15 text-[11px] font-sans font-extrabold uppercase text-[#EFECE6] flex items-center gap-1.5 hover:bg-[#C85A32] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Sparkles className="w-3.5 h-3.5 fill-brand-primary/10" /> AI Explain
+            <Sparkles className="w-3.5 h-3.5 text-[#D4A359]" /> AI Explain
           </button>
         </div>
       </div>
-    </motion.div>
+    </article>
   );
 }

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { apiFetch, apiUrl } from '../utils/api';
 
 const AuthContext = createContext();
 
@@ -8,9 +9,7 @@ export function AuthProvider({ children }) {
 
   const fetchSession = async () => {
     try {
-      const res = await fetch('/api/auth/me', {
-        credentials: 'include'
-      });
+      const res = await apiFetch('/api/auth/me');
       const data = await res.json();
       setUser(data.user);
       setStatus(data.status);
@@ -27,14 +26,13 @@ export function AuthProvider({ children }) {
 
   const loginGoogle = () => {
     // Redirect to backend OAuth route
-    window.location.href = '/api/auth/google';
+    window.location.href = apiUrl('/api/auth/google');
   };
 
   const loginLocal = async (email, password) => {
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await apiFetch('/api/auth/login', {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password })
       });
@@ -52,9 +50,8 @@ export function AuthProvider({ children }) {
 
   const registerLocal = async (name, email, password) => {
     try {
-      const res = await fetch('/api/auth/register', {
+      const res = await apiFetch('/api/auth/register', {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, password })
       });
@@ -72,9 +69,8 @@ export function AuthProvider({ children }) {
 
   const signOut = async (options = {}) => {
     try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'include'
+      await apiFetch('/api/auth/logout', {
+        method: 'POST'
       });
       setUser(null);
       setStatus('unauthenticated');

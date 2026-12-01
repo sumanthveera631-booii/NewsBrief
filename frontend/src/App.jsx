@@ -24,6 +24,7 @@ function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/quiz" element={<QuizPage />} />
         <Route path="/revision" element={<RevisionPage />} />
+        <Route path="/bookmarks" element={<ProfilePage defaultTab="bookmarks" />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/profile" element={<ProfilePage />} />
       </Route>

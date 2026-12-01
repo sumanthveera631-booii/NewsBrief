@@ -1,21 +1,39 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Search, RotateCcw, AlertCircle, Newspaper } from 'lucide-react';
-import { useAppStore } from '../store/appStore';
+import { Search, X, RotateCcw, AlertCircle, Newspaper } from 'lucide-react';
+import { useAppStore, EXAM_OPTIONS, formatExamLabel } from '../store/appStore';
 import { useAuth } from '../context/AuthContext';
 import NewsCard from '../components/NewsCard';
+import { apiFetch } from '../utils/api';
+
+function getISTDateStrings() {
+  const now = new Date();
+  const istOffset = 5.5 * 60 * 60 * 1000;
+  const todayIST = new Date(now.getTime() + (now.getTimezoneOffset() * 60 * 1000) + istOffset);
+
+  const yesterdayIST = new Date(todayIST);
+  yesterdayIST.setDate(todayIST.getDate() - 1);
+
+  const format = (dateObj) => dateObj.toISOString().split('T')[0];
+
+  return {
+    today: format(todayIST),
+    yesterday: format(yesterdayIST)
+  };
+}
 
 export default function DashboardPage() {
   const { status, user, update } = useAuth();
   const navigate = useNavigate();
-  
+
   const { examPreference, setExamPreference, setUserProfile, setBookmarks } = useAppStore();
 
   const [articles, setArticles] = useState([]);
   const [dateFilter, setDateFilter] = useState('today');
   const [selectedDate, setSelectedDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [retryTick, setRetryTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -31,6 +49,20 @@ export default function DashboardPage() {
       setBookmarks(user.bookmarks || []);
     }
   }, [status, user, setUserProfile, setBookmarks]);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setDebouncedSearch('');
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setDebouncedSearch(trimmed);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     if (status !== 'authenticated') return;
@@ -50,25 +82,8 @@ export default function DashboardPage() {
     const { signal } = controller;
 
     const params = {
-      exam: examPreference || 'UPSC',
-      search: searchQuery
-    };
-
-    const getISTDateStrings = () => {
-      const now = new Date();
-      // Shift local time to match target IST execution bounds
-      const istOffset = 5.5 * 60 * 60 * 1000; 
-      const todayIST = new Date(now.getTime() + (now.getTimezoneOffset() * 60 * 1000) + istOffset);
-      
-      const yesterdayIST = new Date(todayIST);
-      yesterdayIST.setDate(todayIST.getDate() - 1);
-
-      const format = (dateObj) => dateObj.toISOString().split('T')[0];
-      
-      return {
-        today: format(todayIST),
-        yesterday: format(yesterdayIST)
-      };
+      exam: formatExamLabel(examPreference),
+      search: debouncedSearch
     };
 
     const dates = getISTDateStrings();
@@ -77,15 +92,13 @@ export default function DashboardPage() {
       params.date = dates.today;
     } else if (dateFilter === 'yesterday') {
       params.date = dates.yesterday;
-    } else if (dateFilter === 'previous') {
-      if (selectedDate) {
-        params.date = selectedDate;
-      }
+    } else if (dateFilter === 'previous' && selectedDate) {
+      params.date = selectedDate;
     }
 
     const queryParams = new URLSearchParams(params);
 
-    fetch(`/api/articles?${queryParams.toString()}`, { signal, credentials: 'include' })
+    apiFetch(`/api/articles?${queryParams.toString()}`, { signal })
       .then((res) => {
         if (!res.ok) throw new Error('Failed to fetch articles');
         return res.json();
@@ -108,18 +121,17 @@ export default function DashboardPage() {
       isMounted = false;
       controller.abort();
     };
-  }, [status, examPreference, dateFilter, selectedDate, searchQuery]);
+  }, [status, examPreference, dateFilter, selectedDate, debouncedSearch, retryTick]);
 
   const handleExamChange = async (pref) => {
     setExamPreference(pref);
+    update({ examPreference: pref });
     try {
-      await fetch('/api/user/preference', {
+      await apiFetch('/api/user/preference', {
         method: 'PUT',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ examPreference: pref }),
       });
-      await update();
     } catch (err) {
       console.error('Failed to save preferences:', err);
     }
@@ -136,39 +148,31 @@ export default function DashboardPage() {
   if (status === 'loading') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-        <div className="w-10 h-10 border-4 border-brand-primary border-t-transparent rounded-full animate-spin" />
-        <span className="text-xs text-gray-400 font-bold uppercase tracking-wider mt-3">Syncing...</span>
+        <div className="w-10 h-10 border-4 border-[#C85A32] border-t-transparent rounded-full animate-spin" />
+        <span className="text-xs text-[#8E8980] font-bold uppercase tracking-wider mt-3">Syncing...</span>
       </div>
     );
   }
 
   if (status === 'unauthenticated') return null;
 
-  return (
-    <div className="w-full flex flex-col gap-6 px-4 lg:px-0 mt-4 lg:mt-0">
-      <section aria-label="Exam Selection Switcher">
-        <div className="flex p-1 bg-surface-secondary rounded-2xl border border-white/5 neo-card">
-          {[
-            { id: 'UPSC', label: 'UPSC', accentClass: 'theme-upsc' },
-            { id: 'BANKING', label: 'Banking', accentClass: 'theme-banking' },
-            { id: 'SSC', label: 'SSC CGL', accentClass: 'theme-ssc' }
-          ].map((tab) => {
-            const isActive = examPreference === tab.id;
-            const bgActiveColor = 
-              tab.id === 'UPSC' 
-                ? 'bg-brand-primary/10 border-brand-primary/25 text-brand-primary' 
-                : tab.id === 'BANKING' 
-                ? 'bg-brand-success/10 border-brand-success/25 text-brand-success' 
-                : 'bg-brand-warning/10 border-brand-warning/25 text-brand-warning';
+  const activeExamLabel = formatExamLabel(examPreference);
 
+  return (
+    <div className="page-shell flex flex-col gap-5 min-w-0">
+      <section aria-label="Exam Selection Switcher">
+        <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-[#23211E] rounded-xl border border-[#36332E]">
+          {EXAM_OPTIONS.map((tab) => {
+            const isActive = examPreference === tab.id;
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => handleExamChange(tab.id)}
-                className={`flex-1 py-3.5 text-xs font-extrabold uppercase rounded-xl transition-all duration-300 relative border cursor-pointer ${
-                  isActive 
-                    ? `${bgActiveColor} shadow-inner font-extrabold` 
-                    : 'border-transparent text-gray-500 hover:text-gray-300'
+                className={`min-h-[40px] px-2 py-2.5 text-xs font-extrabold uppercase rounded-lg transition-colors duration-150 border cursor-pointer ${
+                  isActive
+                    ? 'bg-[#C85A32] border-[#C85A32] text-[#EFECE6]'
+                    : 'border-transparent text-[#8E8980] hover:text-[#EFECE6] hover:bg-[#181715]'
                 }`}
               >
                 {tab.label}
@@ -178,42 +182,41 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <section aria-label="Date Filters">
-        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-              {[
-            { id: 'today', label: 'Today' },
-            { id: 'yesterday', label: 'Yesterday' },
-            { id: 'previous', label: 'Previous News' }
-          ].map((d) => (
-            <button
-              key={d.id}
-              onClick={() => {
-                setDateFilter(d.id);
-                if (d.id !== 'previous') setSelectedDate('');
-              }}
-              className={`px-5 py-2.5 rounded-full text-xs font-bold whitespace-nowrap transition-all border cursor-pointer ${
-                dateFilter === d.id
-                  ? 'bg-white/10 text-white border-white/10 shadow-sm'
-                  : 'bg-surface-secondary text-gray-400 border-white/5 hover:bg-surface-elevated'
-              }`}
-            >
-              {d.label}
-            </button>
-          ))}
-          {dateFilter === 'previous' && (
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="ml-3 px-4 py-2 rounded-full bg-surface-secondary border border-white/10 text-sm text-gray-100 focus:outline-none focus:border-brand-primary/40"
-            />
-          )}
-        </div>
+      <section aria-label="Date Filters" className="flex flex-wrap items-center gap-2">
+        {[
+          { id: 'today', label: 'Today' },
+          { id: 'yesterday', label: 'Yesterday' },
+          { id: 'previous', label: 'Previous News' }
+        ].map((d) => (
+          <button
+            key={d.id}
+            type="button"
+            onClick={() => {
+              setDateFilter(d.id);
+              if (d.id !== 'previous') setSelectedDate('');
+            }}
+            className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors border cursor-pointer ${
+              dateFilter === d.id
+                ? 'bg-[#D4A359]/15 text-[#D4A359] border-[#D4A359]/50'
+                : 'bg-[#23211E] text-[#8E8980] border-[#36332E] hover:text-[#EFECE6]'
+            }`}
+          >
+            {d.label}
+          </button>
+        ))}
+        {dateFilter === 'previous' && (
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+            className="min-h-[40px] px-3.5 py-2 rounded-lg input-surface text-sm focus:outline-none focus:border-[#C85A32]"
+          />
+        )}
       </section>
 
       <section aria-label="Search briefs">
         <div className="relative">
-          <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-500">
+          <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-[#8E8980]">
             <Search className="w-4 h-4" />
           </span>
           <input
@@ -221,91 +224,85 @@ export default function DashboardPage() {
             placeholder="Search news, topics, tags..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-11 pr-4 py-4 rounded-2xl bg-surface-card border border-white/5 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-brand-primary/40 focus:ring-1 focus:ring-brand-primary/40 transition-all shadow-inner neo-card"
+            className="w-full min-h-[44px] pl-11 pr-11 py-2.5 rounded-xl input-surface text-sm focus:outline-none focus:border-[#C85A32] transition-colors"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute inset-y-0 right-0 px-4 min-w-[40px] flex items-center justify-center text-[#8E8980] hover:text-[#EFECE6] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </section>
 
-      <section aria-label="Current Affairs Feed" className="flex flex-col gap-4">
+      <section aria-label="Current Affairs Feed">
         {loading ? (
-          Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="w-full p-5 rounded-2xl bg-surface-card border border-white/5 animate-pulse flex flex-col gap-4 min-h-[200px]">
-              <div className="flex justify-between items-center">
-                <div className="flex items-center gap-2">
-                  <div className="w-6 h-6 rounded-lg bg-surface-elevated" />
-                  <div className="h-3 w-16 bg-surface-elevated rounded" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="min-w-0 w-full p-5 rounded-2xl neo-card animate-pulse flex flex-col gap-4 min-h-[300px]">
+                <div className="h-36 w-full rounded-xl bg-[#181715] border border-[#36332E]" />
+                <div className="flex justify-between items-center">
+                  <div className="h-3 w-24 bg-[#36332E] rounded" />
+                  <div className="h-5 w-28 bg-[#36332E] rounded" />
                 </div>
-                <div className="flex gap-2">
-                  <div className="h-4 w-12 bg-surface-elevated rounded-md" />
-                  <div className="h-4 w-12 bg-surface-elevated rounded-md" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 w-11/12 bg-[#36332E] rounded" />
+                  <div className="h-4 w-8/12 bg-[#36332E] rounded" />
                 </div>
               </div>
-              <div className="flex-1 space-y-2">
-                <div className="h-4 w-11/12 bg-surface-elevated rounded" />
-                <div className="h-4 w-8/12 bg-surface-elevated rounded" />
-              </div>
-              <div className="pt-3 border-t border-white/5 flex justify-between items-center mt-auto">
-                <div className="flex gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-surface-elevated" />
-                  <div className="w-8 h-8 rounded-lg bg-surface-elevated" />
-                </div>
-                <div className="w-20 h-6 rounded-lg bg-surface-elevated" />
-              </div>
-            </div>
-          ))
+            ))}
+          </div>
         ) : error ? (
-          <div className="p-8 rounded-2xl bg-surface-card border border-brand-danger/10 text-center neo-card flex flex-col items-center gap-3">
-            <AlertCircle className="w-8 h-8 text-brand-danger" />
-            <p className="text-sm font-semibold text-gray-300">{error}</p>
+          <div className="p-8 rounded-2xl neo-card border border-[#D96B6B]/40 text-center flex flex-col items-center gap-3">
+            <AlertCircle className="w-8 h-8 text-[#D96B6B]" />
+            <p className="text-sm font-semibold text-[#EFECE6]">{error}</p>
             <button
-              onClick={() => setDateFilter(dateFilter)}
-              className="mt-2 px-4 py-2 text-xs font-bold rounded-lg border border-brand-danger/20 hover:bg-brand-danger/5 text-brand-danger transition-all cursor-pointer"
+              type="button"
+              onClick={() => setRetryTick((t) => t + 1)}
+              className="min-h-[40px] mt-2 px-5 py-2 text-xs font-bold rounded-lg border border-[#D96B6B]/50 bg-[#D96B6B]/15 hover:bg-[#D96B6B]/25 text-[#EFECE6] transition-colors cursor-pointer"
             >
               Retry Request
             </button>
           </div>
         ) : articles.length === 0 ? (
-          <div className="p-10 rounded-2xl bg-surface-card border border-white/5 text-center neo-card flex flex-col items-center justify-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-surface-secondary flex items-center justify-center text-gray-500 border border-white/5">
+          <div className="p-10 rounded-2xl neo-card text-center flex flex-col items-center justify-center gap-4">
+            <div className="w-14 h-14 rounded-xl bg-[#181715] flex items-center justify-center text-[#8E8980] border border-[#36332E]">
               <Newspaper className="w-7 h-7" />
             </div>
             <div>
-              <h4 className="text-base font-bold text-gray-300 font-display">No Briefings Available</h4>
-              <p className="text-xs text-gray-500 max-w-xs mx-auto mt-1 leading-relaxed">
+              <h4 className="text-lg font-serif font-bold text-[#EFECE6]">No Briefings Available</h4>
+              <p className="text-xs text-[#8E8980] max-w-md mx-auto mt-1.5 leading-relaxed">
                 {dateFilter === 'previous' && !selectedDate
                   ? 'Choose a previous date above to load archived briefings in IST.'
-                  : searchQuery
-                    ? `No matches found for "${searchQuery}" under ${examPreference}.`
-                    : `We are preparing the latest ${examPreference} briefings. Check back shortly!`}
+                  : debouncedSearch
+                    ? `No matches found for "${debouncedSearch}" under ${activeExamLabel}.`
+                    : `We are preparing the latest ${activeExamLabel} briefings. Check back shortly!`}
               </p>
             </div>
             {(searchQuery || (dateFilter === 'previous' && !selectedDate)) && (
               <button
+                type="button"
                 onClick={() => {
-                  if (searchQuery) setSearchQuery('');
-                  if (dateFilter === 'previous') setSelectedDate('');
+                  setSearchQuery('');
+                  setDateFilter('today');
+                  setSelectedDate('');
                 }}
-                className="px-4 py-2 text-xs font-bold rounded-lg border border-white/10 hover:bg-white/5 text-gray-300 transition-all flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] px-4 py-2 text-xs font-bold rounded-lg neo-btn flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Reset Filters
               </button>
             )}
           </div>
         ) : (
-          <AnimatePresence mode="popLayout">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {articles.map((article) => (
-              <motion.div
-                key={article._id}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.25 }}
-                layout
-              >
-                <NewsCard article={article} />
-              </motion.div>
+              <NewsCard key={article._id} article={article} />
             ))}
-          </AnimatePresence>
+          </div>
         )}
       </section>
     </div>

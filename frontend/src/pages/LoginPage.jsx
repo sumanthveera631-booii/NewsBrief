@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -11,7 +10,6 @@ export default function LoginPage() {
   const [isRegistering, setIsRegistering] = useState(false);
   const [error, setError] = useState('');
 
-  // Form states
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -36,12 +34,9 @@ export default function LoginPage() {
     setLoading(true);
     setError('');
 
-    let res;
-    if (isRegistering) {
-      res = await registerLocal(name, email, password);
-    } else {
-      res = await loginLocal(email, password);
-    }
+    const res = isRegistering
+      ? await registerLocal(name, email, password)
+      : await loginLocal(email, password);
 
     if (!res.success) {
       setError(res.error);
@@ -50,39 +45,32 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-bg-primary text-gray-100 flex items-center justify-center p-4">
-      <div className="absolute top-1/4 left-1/4 w-[300px] h-[300px] bg-brand-primary/10 rounded-full blur-[80px] pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-[350px] h-[350px] bg-brand-secondary/10 rounded-full blur-[100px] pointer-events-none" />
-
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.4 }}
-        className="w-full max-w-md p-8 rounded-3xl glass-panel neo-card text-center"
-      >
+    <div className="relative min-h-screen w-full bg-[#181715] text-[#D2CEC6] flex items-center justify-center p-4 sm:p-6 overflow-x-hidden">
+      <div className="w-full sm:w-[440px] p-6 sm:p-8 rounded-2xl neo-card text-center">
         <div className="flex justify-center mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-primary to-brand-secondary flex items-center justify-center shadow-lg">
-            <span className="font-extrabold text-2xl text-white font-display">N</span>
+          <div className="w-12 h-12 rounded-xl bg-[#C85A32] flex items-center justify-center">
+            <span className="font-serif font-bold text-2xl text-[#EFECE6]">N</span>
           </div>
         </div>
 
-        <h2 className="text-3xl font-extrabold font-display text-white mb-2">
+        <h2 className="text-2xl sm:text-3xl font-serif font-bold text-[#EFECE6] mb-2">
           {isRegistering ? 'Create an Account' : 'Welcome to NewsBrief'}
         </h2>
-        <p className="text-sm text-gray-400 mb-8 max-w-xs mx-auto">
+        <p className="text-sm text-[#8E8980] mb-8 max-w-xs mx-auto leading-relaxed">
           Start your journey. Get curated current affairs digests and validation quizzes.
         </p>
 
         {loading ? (
           <div className="flex flex-col items-center justify-center py-6 gap-3">
-            <div className="w-8 h-8 rounded-full border-4 border-brand-primary border-t-transparent animate-spin" />
-            <span className="text-xs text-gray-400 font-medium">Securing session...</span>
+            <div className="w-8 h-8 rounded-full border-4 border-[#C85A32] border-t-transparent animate-spin" />
+            <span className="text-xs text-[#8E8980] font-medium">Securing session...</span>
           </div>
         ) : (
           <div className="flex flex-col gap-4">
             <button
+              type="button"
               onClick={handleGoogleSignIn}
-              className="w-full py-3.5 px-6 rounded-xl border border-white/10 bg-surface-card hover:bg-surface-elevated text-gray-200 font-bold flex items-center justify-center gap-3 transition-all hover:scale-[1.01] active:scale-[0.99] neo-btn cursor-pointer shadow-md"
+              className="w-full min-h-[44px] py-3 px-6 rounded-xl neo-btn font-bold flex items-center justify-center gap-3 cursor-pointer"
             >
               <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
@@ -94,9 +82,9 @@ export default function LoginPage() {
             </button>
 
             <div className="relative flex py-2 items-center">
-              <div className="flex-grow border-t border-white/10"></div>
-              <span className="flex-shrink-0 mx-4 text-xs text-gray-500 font-semibold uppercase">Or with Email</span>
-              <div className="flex-grow border-t border-white/10"></div>
+              <div className="flex-grow border-t border-[#36332E]" />
+              <span className="flex-shrink-0 mx-4 text-xs text-[#8E8980] font-semibold uppercase">Or with Email</span>
+              <div className="flex-grow border-t border-[#36332E]" />
             </div>
 
             <form onSubmit={handleLocalSubmit} className="flex flex-col gap-3">
@@ -107,7 +95,7 @@ export default function LoginPage() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl bg-surface-elevated border border-white/10 text-white focus:outline-none focus:border-brand-primary placeholder-gray-500"
+                  className="w-full min-h-[44px] px-4 py-3 rounded-xl input-surface text-sm focus:outline-none focus:border-[#C85A32]"
                 />
               )}
               <input
@@ -116,7 +104,7 @@ export default function LoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl bg-surface-elevated border border-white/10 text-white focus:outline-none focus:border-brand-primary placeholder-gray-500"
+                className="w-full min-h-[44px] px-4 py-3 rounded-xl input-surface text-sm focus:outline-none focus:border-[#C85A32]"
               />
               <input
                 type="password"
@@ -124,33 +112,37 @@ export default function LoginPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl bg-surface-elevated border border-white/10 text-white focus:outline-none focus:border-brand-primary placeholder-gray-500"
+                className="w-full min-h-[44px] px-4 py-3 rounded-xl input-surface text-sm focus:outline-none focus:border-[#C85A32]"
               />
 
-              {error && <p className="text-brand-danger text-sm text-left px-1">{error}</p>}
+              {error && <p className="text-[#D96B6B] text-sm text-left px-1 font-medium">{error}</p>}
 
               <button
                 type="submit"
-                className="w-full py-3.5 mt-2 rounded-xl border border-transparent bg-brand-primary hover:bg-brand-primary/90 text-white font-bold flex items-center justify-center transition-all hover:scale-[1.01] active:scale-[0.99] shadow-md"
+                className="w-full min-h-[44px] py-3 mt-2 rounded-xl neo-btn-accent font-extrabold text-sm flex items-center justify-center cursor-pointer"
               >
                 {isRegistering ? 'Sign Up' : 'Sign In'}
               </button>
             </form>
 
-            <button 
-              onClick={() => setIsRegistering(!isRegistering)}
-              className="mt-2 text-sm text-brand-primary hover:underline hover:text-brand-primary/80"
+            <button
+              type="button"
+              onClick={() => {
+                setIsRegistering(!isRegistering);
+                setError('');
+              }}
+              className="min-h-[40px] mt-1 text-sm text-[#C85A32] hover:underline cursor-pointer font-semibold"
             >
               {isRegistering ? 'Already have an account? Sign In' : 'Need an account? Sign Up'}
             </button>
           </div>
         )}
 
-        <div className="mt-8 pt-6 border-t border-white/5 flex items-center justify-center gap-1.5 text-xs text-gray-500 font-medium">
-          <Sparkles className="w-3.5 h-3.5 text-brand-secondary" />
-          Powered by Gemini 2.5 Flash Lite
+        <div className="mt-8 pt-6 border-t border-[#36332E] flex items-center justify-center gap-1.5 text-xs text-[#8E8980] font-medium">
+          <Sparkles className="w-3.5 h-3.5 text-[#D4A359]" />
+          Editorial Exam Intelligence
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

@@ -1,11 +1,9 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Home, Brain, Calendar, Search, User } from 'lucide-react';
-import { useAppStore } from '../store/appStore';
 
 export default function BottomNav() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { examPreference } = useAppStore();
 
   const navItems = [
     { label: 'Home', icon: Home, path: '/dashboard' },
@@ -16,48 +14,24 @@ export default function BottomNav() {
   ];
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-30 px-4 pb-4 md:pb-6 pointer-events-none flex justify-center lg:hidden">
-      <nav className="w-full max-w-lg pointer-events-auto rounded-2xl glass-panel-elevated shadow-lg flex items-center justify-around py-3 px-4 border border-white/10">
+    <div className="fixed bottom-0 left-0 right-0 z-30 px-3 pb-3 md:px-6 md:pb-5 pointer-events-none flex justify-center lg:hidden">
+      <nav className="w-full pointer-events-auto rounded-xl glass-panel-elevated flex items-center justify-around py-1.5 px-2">
         {navItems.map((item) => {
           const isActive = pathname === item.path;
           const Icon = item.icon;
 
-          const activeColor = 
-            examPreference === 'UPSC' 
-              ? 'text-brand-primary' 
-              : examPreference === 'BANKING' 
-              ? 'text-brand-success' 
-              : 'text-brand-warning';
-
           return (
             <button
               key={item.label}
+              type="button"
               onClick={() => navigate(item.path)}
-              className="flex flex-col items-center justify-center p-2 rounded-xl transition-all duration-200 active:scale-90 relative cursor-pointer"
+              className="flex flex-col items-center justify-center min-h-[40px] min-w-[40px] px-2 py-1.5 rounded-lg transition-colors duration-150 relative cursor-pointer"
             >
-              <Icon 
-                className={`w-6 h-6 transition-colors duration-200 ${
-                  isActive ? activeColor : 'text-gray-400 hover:text-gray-200'
-                }`} 
-              />
-              <span 
-                className={`text-[9px] font-extrabold uppercase mt-1 tracking-wider transition-colors duration-200 ${
-                  isActive ? activeColor : 'text-gray-500'
-                }`}
-              >
+              <Icon className={`w-5 h-5 ${isActive ? 'text-[#C85A32]' : 'text-[#8E8980] hover:text-[#EFECE6]'}`} />
+              <span className={`text-[10px] font-bold uppercase mt-1 tracking-wider ${isActive ? 'text-[#C85A32]' : 'text-[#8E8980]'}`}>
                 {item.label}
               </span>
-              {isActive && (
-                <div 
-                  className={`absolute -bottom-1 w-1 h-1 rounded-full ${
-                    examPreference === 'UPSC' 
-                      ? 'bg-brand-primary' 
-                      : examPreference === 'BANKING' 
-                      ? 'bg-brand-success' 
-                      : 'bg-brand-warning'
-                  }`} 
-                />
-              )}
+              {isActive && <div className="absolute bottom-0.5 w-1 h-1 rounded-full bg-[#C85A32]" />}
             </button>
           );
         })}
