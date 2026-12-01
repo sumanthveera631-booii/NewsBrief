@@ -156,112 +156,150 @@ function formatEnrichedOutput(parsed, title, rawText) {
   };
 }
 
-// 2. High-Availability Fallback Architecture
+function collectEnvKeys(numberedNames, legacyFallbackName) {
+  const keys = numberedNames
+    .map((name) => ({ name, value: (process.env[name] || '').trim() }))
+    .filter((entry) => entry.value.length > 0);
+
+  if (keys.length === 0 && legacyFallbackName) {
+    const legacyValue = (process.env[legacyFallbackName] || '').trim();
+    if (legacyValue.length > 0) {
+      keys.push({ name: legacyFallbackName, value: legacyValue });
+    }
+  }
+  return keys;
+}
+
+async function callGeminiWithKey(apiKey, userMessage) {
+  // Uses native Google Generative AI SDK so AQ.-prefixed keys authenticate properly
+  const genAI = new GoogleGenerativeAI(apiKey);
+  const model = genAI.getGenerativeModel({
+    model: 'gemini-2.5-flash',
+    systemInstruction: SYSTEM_INSTRUCTION
+  });
+
+  const result = await model.generateContent({
+    contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+    generationConfig: { temperature: 0.2 }
+  });
+
+  return cleanAndParseJSON(result.response.text());
+}
+
+async function callOpenAICompatibleProvider({ endpoint, model, apiKey, userMessage, maxTokens, extraHeaders = {} }) {
+  const body = {
+    model,
+    messages: [
+      { role: 'system', content: SYSTEM_INSTRUCTION },
+      { role: 'user', content: userMessage }
+    ],
+    temperature: 0.2
+  };
+  if (maxTokens) body.max_tokens = maxTokens;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      ...extraHeaders
+    },
+    body: JSON.stringify(body)
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data.error?.message || data.message || `HTTP ${response.status}`;
+    throw new Error(`HTTP ${response.status}: ${detail}`);
+  }
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error('Malformed provider response');
+  }
+
+  return cleanAndParseJSON(content);
+}
+
+// 2. High-Availability 5-Tier Fallback Architecture (9 keys + Local PYQ Fallback)
 async function generateEnrichedContentWithFallback(title, rawText) {
   const userMessage = `Title: ${title}\n\nContent:\n${rawText}`;
-  
-  // Tier 1 (Primary - Groq)
-  try {
-    const groqKey = process.env.GROQ_API_KEY;
-    if (!groqKey) throw new Error('GROQ_API_KEY not configured');
 
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${groqKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
+  const tiers = [
+    {
+      label: 'Gemini',
+      keys: collectEnvKeys(['GEMINI_API_KEY_1', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3'], 'GEMINI_API_KEY'),
+      invoke: (apiKey) => callGeminiWithKey(apiKey, userMessage)
+    },
+    {
+      label: 'Groq',
+      keys: collectEnvKeys(['GROQ_API_KEY_1', 'GROQ_API_KEY_2'], 'GROQ_API_KEY'),
+      invoke: (apiKey) => callOpenAICompatibleProvider({
+        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
         model: 'llama-3.1-8b-instant',
-        messages: [
-          { role: 'system', content: SYSTEM_INSTRUCTION },
-          { role: 'user', content: userMessage }
-        ],
-        temperature: 0.2,
-        max_tokens: 2500
+        apiKey,
+        userMessage,
+        maxTokens: 2500
       })
-    });
-
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || 'Groq request failed');
-    if (!data.choices?.[0]?.message?.content) throw new Error('Malformed Groq response');
-
-    return formatEnrichedOutput(cleanAndParseJSON(data.choices[0].message.content), title, rawText);
-  } catch (groqError) {
-    console.warn(`[AI Warning] Groq Tier Failed. Falling back to Mistral... Details: ${groqError.message}`);
-  }
-
-  // Tier 2 (Secondary - Mistral)
-  try {
-    const mistralKey = process.env.MISTRAL_API_KEY;
-    if (!mistralKey) throw new Error('MISTRAL_API_KEY not configured');
-
-    const response = await fetch('https://api.mistral.ai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${mistralKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
+    },
+    {
+      label: 'Mistral',
+      keys: collectEnvKeys(['MISTRAL_API_KEY_1', 'MISTRAL_API_KEY_2'], 'MISTRAL_API_KEY'),
+      invoke: (apiKey) => callOpenAICompatibleProvider({
+        endpoint: 'https://api.mistral.ai/v1/chat/completions',
         model: 'mistral-large-latest',
-        messages: [
-          { role: 'system', content: SYSTEM_INSTRUCTION },
-          { role: 'user', content: userMessage }
-        ],
-        temperature: 0.2
+        apiKey,
+        userMessage
       })
-    });
+    },
+    {
+      label: 'OpenRouter',
+      keys: collectEnvKeys(['OPENROUTER_API_KEY_1', 'OPENROUTER_API_KEY_2'], 'OPENROUTER_API_KEY'),
+      invoke: (apiKey) => callOpenAICompatibleProvider({
+        endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+        model: 'openrouter/auto',
+        apiKey,
+        userMessage,
+        maxTokens: 2500,
+        extraHeaders: {
+          'HTTP-Referer': process.env.CLIENT_URL || 'http://localhost:5173',
+          'X-Title': 'NewsBrief'
+        }
+      })
+    }
+  ];
 
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || 'Mistral request failed');
-    if (!data.choices?.[0]?.message?.content) throw new Error('Malformed Mistral response');
-
-    return formatEnrichedOutput(cleanAndParseJSON(data.choices[0].message.content), title, rawText);
-  } catch (mistralError) {
-    console.warn(`[AI Warning] Mistral Tier Failed. Falling back to Gemini... Details: ${mistralError.message}`);
+  for (const tier of tiers) {
+    for (const { name, value } of tier.keys) {
+      try {
+        const parsed = await tier.invoke(value);
+        return formatEnrichedOutput(parsed, title, rawText);
+      } catch (err) {
+        console.warn(`[AI Warning] ${tier.label} (${name}) failed: ${err.message}`);
+      }
+    }
   }
 
-  // Tier 3 (Tertiary - Gemini)
-  try {
-    const geminiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_1;
-    if (!geminiKey) throw new Error('GEMINI_API_KEY not configured');
+  console.error('[AI Error] All 4 AI provider tiers exhausted. Falling back to local PYQ scorer.');
 
-    const genAI = new GoogleGenerativeAI(geminiKey);
-    // Gemini supports system instructions directly in the model config
-    const model = genAI.getGenerativeModel({ 
-      model: 'gemini-1.5-flash',
-      systemInstruction: SYSTEM_INSTRUCTION
-    });
+  // Tier 5: Deterministic Local PYQ Fallback
+  const categories = classifyExamCategories(title, rawText);
+  const examMetrics = calculatePyqScores(title, rawText);
+  const primaryExam = CATEGORY_TO_EXAM_LABEL[categories[0]] || 'UPSC';
+  const primary = examMetrics[primaryExam] || examMetrics.UPSC;
 
-    const result = await model.generateContent({
-      contents: [{ role: 'user', parts: [{ text: userMessage }] }],
-      generationConfig: { temperature: 0.2 }
-    });
-
-    return formatEnrichedOutput(cleanAndParseJSON(result.response.text()), title, rawText);
-  } catch (geminiError) {
-    console.error(`[AI Error] Gemini Tier Failed. All providers exhausted! Details: ${geminiError.message}`);
-    
-    // 5. Circuit Breaker / Failure Insulation with deterministic PYQ scorer
-    const categories = classifyExamCategories(title, rawText);
-    const examMetrics = calculatePyqScores(title, rawText);
-    const primaryExam = CATEGORY_TO_EXAM_LABEL[categories[0]] || 'UPSC';
-    const primary = examMetrics[primaryExam] || examMetrics.UPSC;
-
-    return {
-      aiEnriched: false,
-      categories,
-      examMetrics,
-      imp: primary.imp,
-      prob: primary.prob,
-      importanceScore: primary.imp,
-      examProbabilityScore: primary.prob,
-      bulletPoints: ["AI enrichment temporarily unavailable due to capacity limits.", "Please read the full raw article below."],
-      wordSummary: "Summarization failed because all 3 AI providers (Groq, Mistral, Gemini) exhausted their quotas or timed out. The system has preserved the original article content.",
-      deepDive: "Deep dive unavailable.",
-      quiz: []
-    };
-  }
+  return {
+    aiEnriched: false,
+    categories,
+    examMetrics,
+    imp: primary.imp,
+    prob: primary.prob,
+    importanceScore: primary.imp,
+    examProbabilityScore: primary.prob,
+    bulletPoints: ['AI enrichment temporarily unavailable due to capacity limits.', 'Please read the full raw article below.'],
+    wordSummary: 'Summarization failed because all AI providers exhausted their quotas or timed out. The system has preserved the original article content.',
+    deepDive: 'Deep dive unavailable.',
+    quiz: []
+  };
 }
 
 // Ensure the module is completely backwards compatible with the scraper.js pipeline.
