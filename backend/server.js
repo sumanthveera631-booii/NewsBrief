@@ -57,6 +57,12 @@ app.use(session({
 app.use(passport.initialize());
 app.use(passport.session());
 
+// Google Search Console Ownership Verification
+app.get('/google70567990dee853ac.html', (req, res) => {
+  res.type('text/html');
+  res.send('google-site-verification: google70567990dee853ac.html');
+});
+
 // Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/articles', require('./routes/articles'));
