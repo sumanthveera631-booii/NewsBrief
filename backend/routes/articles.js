@@ -2,7 +2,39 @@ const express = require('express');
 const mongoose = require('mongoose');
 const { ensureAuthenticated } = require('../middleware/auth');
 const Article = require('../models/Article');
+const { generateEnrichedContentWithFallback } = require('../services/ai');
 const router = express.Router();
+
+const inFlightGenerations = new Map();
+
+function isRealSummaryText(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  return (
+    !lower.includes('unavailable due to quota limits') &&
+    !lower.includes('exhausted their quotas') &&
+    lower !== 'deep dive unavailable.'
+  );
+}
+
+function hasCachedSummaries(article) {
+  if (!article) return false;
+  const has15s =
+    (Array.isArray(article.bulletPoints) && article.bulletPoints.length > 0 && isRealSummaryText(article.bulletPoints[0])) ||
+    isRealSummaryText(article.summary15s) ||
+    isRealSummaryText(article.summaries?.fifteenSecond);
+  const has100w =
+    isRealSummaryText(article.wordSummary) ||
+    isRealSummaryText(article.summary100w) ||
+    isRealSummaryText(article.summaries?.oneHundredWord);
+  const hasDeep =
+    isRealSummaryText(article.deepDive) ||
+    isRealSummaryText(article.summaryDeepDive) ||
+    isRealSummaryText(article.summaries?.deepDive);
+  return has15s && has100w && hasDeep;
+}
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -143,6 +175,109 @@ router.get('/', ensureAuthenticated, async (req, res) => {
   } catch (error) {
     console.error('Error fetching articles:', error);
     res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// @route   POST /api/articles/:id/generate-summary
+// @desc    Lazily generate and persist all 3 summary tiers with DB cache & in-flight deduplication
+router.post('/:id/generate-summary', ensureAuthenticated, async (req, res) => {
+  const { id } = req.params;
+
+  if (!id || !mongoose.isValidObjectId(id)) {
+    return res.status(400).json({ error: 'Invalid Article ID' });
+  }
+
+  try {
+    const article = await Article.findById(id);
+    if (!article) {
+      return res.status(404).json({ error: 'Article not found' });
+    }
+
+    if (hasCachedSummaries(article)) {
+      return res.json({ success: true, fromCache: true, article });
+    }
+
+    const lockKey = String(id);
+    let generationPromise = inFlightGenerations.get(lockKey);
+
+    if (!generationPromise) {
+      generationPromise = (async () => {
+        const enriched = await generateEnrichedContentWithFallback(article.title, article.content);
+        if (enriched.aiEnriched === false) {
+          return { generated: false, article };
+        }
+
+        const bulletPoints = Array.isArray(enriched.bulletPoints)
+          ? enriched.bulletPoints.map((item) => String(item || '').trim()).filter(Boolean)
+          : [];
+        const summary15s = bulletPoints.join('\n') || String(enriched.summary15s || '').trim();
+        const summary100w = String(enriched.wordSummary || enriched.summary100w || '').trim();
+        const summaryDeepDive = String(enriched.deepDive || enriched.summaryDeepDive || '').trim();
+
+        if (!isRealSummaryText(summary15s) || !isRealSummaryText(summary100w) || !isRealSummaryText(summaryDeepDive)) {
+          return { generated: false, article };
+        }
+
+        const updateFields = {
+          bulletPoints,
+          wordSummary: summary100w,
+          deepDive: summaryDeepDive,
+          summary15s,
+          summary100w,
+          summaryDeepDive,
+          'summaries.fifteenSecond': summary15s,
+          'summaries.oneHundredWord': summary100w,
+          'summaries.deepDive': summaryDeepDive
+        };
+
+        if (Array.isArray(enriched.quiz) && enriched.quiz.length > 0 && (!article.quiz || article.quiz.length === 0)) {
+          const validQuiz = enriched.quiz
+            .map((q) => ({
+              question: q.question,
+              options: q.options,
+              correctAnswer: String(q.correctAnswer || ''),
+              explanation: q.explanation
+            }))
+            .filter((q) => q.question && Array.isArray(q.options) && q.options.length >= 2 && q.correctAnswer && q.explanation);
+          if (validQuiz.length > 0) {
+            updateFields.quiz = validQuiz;
+            updateFields.mcqs = validQuiz;
+          }
+        }
+
+        const updatedArticle = await Article.findByIdAndUpdate(
+          id,
+          { $set: updateFields },
+          { new: true }
+        );
+
+        return { generated: true, article: updatedArticle };
+      })().finally(() => {
+        inFlightGenerations.delete(lockKey);
+      });
+
+      inFlightGenerations.set(lockKey, generationPromise);
+    }
+
+    const result = await generationPromise;
+    if (!result.generated) {
+      return res.json({
+        success: false,
+        aiUnavailable: true,
+        fromCache: false,
+        article: result.article,
+        error: 'AI summary generation is temporarily unavailable due to provider capacity limits.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      fromCache: false,
+      article: result.article
+    });
+  } catch (error) {
+    console.error('Error generating article summaries:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
   }
 });
 

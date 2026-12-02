@@ -6,6 +6,35 @@ import { useAuth } from '../context/AuthContext';
 import AIDrawer from '../components/AIDrawer';
 import { apiFetch } from '../utils/api';
 
+function isRealSummaryText(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  return (
+    !lower.includes('unavailable due to quota limits') &&
+    !lower.includes('exhausted their quotas') &&
+    lower !== 'deep dive unavailable.'
+  );
+}
+
+function hasGeneratedSummaries(article) {
+  if (!article) return false;
+  const has15s =
+    (Array.isArray(article.bulletPoints) && article.bulletPoints.some(isRealSummaryText)) ||
+    isRealSummaryText(article.summary15s) ||
+    isRealSummaryText(article.summaries?.fifteenSecond);
+  const has100w =
+    isRealSummaryText(article.wordSummary) ||
+    isRealSummaryText(article.summary100w) ||
+    isRealSummaryText(article.summaries?.oneHundredWord);
+  const hasDeep =
+    isRealSummaryText(article.deepDive) ||
+    isRealSummaryText(article.summaryDeepDive) ||
+    isRealSummaryText(article.summaries?.deepDive);
+  return has15s && has100w && hasDeep;
+}
+
 export default function ArticlePage() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -16,6 +45,8 @@ export default function ArticlePage() {
 
   const [article, setArticle] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [generatingSummaries, setGeneratingSummaries] = useState(false);
+  const [summaryNotice, setSummaryNotice] = useState('');
   const [error, setError] = useState(null);
   const [bookmarking, setBookmarking] = useState(false);
 
@@ -29,6 +60,7 @@ export default function ArticlePage() {
   const [showQuizAnswer, setShowQuizAnswer] = useState(false);
 
   const articleRef = useRef(null);
+  const summaryRequestedForIdRef = useRef(null);
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -43,27 +75,55 @@ export default function ArticlePage() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    setSummaryNotice('');
 
     apiFetch(`/api/articles/${id}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error('Briefing not found');
         return res.json();
       })
-      .then((data) => {
-        if (isMounted && data.article) {
-          setArticle(data.article);
-          if (searchParams.get('ai') === 'true') {
-            setIsAiOpen(true);
+      .then(async (data) => {
+        if (!isMounted || !data.article) return;
+
+        setArticle(data.article);
+        setLoading(false);
+
+        if (searchParams.get('ai') === 'true') {
+          setIsAiOpen(true);
+        }
+
+        if (!hasGeneratedSummaries(data.article) && summaryRequestedForIdRef.current !== data.article._id) {
+          summaryRequestedForIdRef.current = data.article._id;
+          setGeneratingSummaries(true);
+
+          try {
+            const genRes = await apiFetch(`/api/articles/${id}/generate-summary`, {
+              method: 'POST',
+              signal: controller.signal
+            });
+            const genData = await genRes.json();
+            if (!isMounted) return;
+
+            if (genData.article) {
+              setArticle(genData.article);
+            }
+            if (genData.aiUnavailable) {
+              setSummaryNotice(genData.error || 'AI enrichment temporarily unavailable. Showing raw article text.');
+            }
+          } catch (genErr) {
+            if (genErr.name !== 'AbortError' && isMounted) {
+              setSummaryNotice('Could not generate AI summary right now. Showing full article text.');
+            }
+          } finally {
+            if (isMounted) setGeneratingSummaries(false);
           }
         }
       })
       .catch((err) => {
         if (err.name !== 'AbortError' && isMounted) {
           setError(err.message || 'Error loading briefing');
+          setLoading(false);
         }
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
       });
 
     return () => {
@@ -251,42 +311,64 @@ export default function ArticlePage() {
             )}
 
             <div className="p-6 sm:p-8 rounded-2xl neo-card select-text">
-              <div className="serif-article text-[#D2CEC6]" style={{ fontSize: `${fontSize}px` }}>
-                {summaryMode === '15s' && (
-                  <div className="space-y-4">
-                    {article.bulletPoints?.length ? (
-                      article.bulletPoints.map((bullet, idx) => (
-                        <div key={idx} className="flex gap-3 items-start">
-                          <span className="w-2 h-2 rounded-full bg-[#C85A32] shrink-0 mt-3" />
-                          <p className="m-0 leading-relaxed text-[#D2CEC6]">{bullet}</p>
-                        </div>
-                      ))
-                    ) : article.summary15s ? (
-                      article.summary15s.split('\n').map((bullet, idx) => (
-                        <div key={idx} className="flex gap-3 items-start">
-                          <span className="w-2 h-2 rounded-full bg-[#C85A32] shrink-0 mt-3" />
-                          <p className="m-0 leading-relaxed text-[#D2CEC6]">{bullet.replace(/^-\s*/, '')}</p>
-                        </div>
-                      ))
-                    ) : (
-                      <p>No 15-second summaries generated for this briefing.</p>
-                    )}
+              {generatingSummaries ? (
+                <div className="space-y-4 animate-pulse" aria-label="Generating AI summaries">
+                  <div className="text-xs font-sans font-bold uppercase tracking-wider text-[#D4A359]">
+                    Generating 15-sec bullets, 100-word summary &amp; deep dive...
                   </div>
-                )}
+                  <div className="h-4 w-11/12 bg-[#36332E] rounded" />
+                  <div className="h-4 w-full bg-[#36332E] rounded" />
+                  <div className="h-4 w-9/12 bg-[#36332E] rounded" />
+                  <div className="h-4 w-10/12 bg-[#36332E] rounded" />
+                </div>
+              ) : (
+                <div className="serif-article text-[#D2CEC6]" style={{ fontSize: `${fontSize}px` }}>
+                  {summaryNotice && (
+                    <div className="mb-5 px-4 py-3 rounded-xl bg-[#181715] border border-[#36332E] text-xs font-sans text-[#D4A359]">
+                      {summaryNotice}
+                    </div>
+                  )}
 
-                {summaryMode === '100w' && (
-                  <p className="leading-relaxed text-[#D2CEC6] m-0">
-                    {article.wordSummary || article.summaries?.oneHundredWord || article.summary100w || 'No 100-word summary available.'}
-                  </p>
-                )}
+                  {summaryMode === '15s' && (
+                    <div className="space-y-4">
+                      {article.bulletPoints?.filter(isRealSummaryText).length ? (
+                        article.bulletPoints.filter(isRealSummaryText).map((bullet, idx) => (
+                          <div key={idx} className="flex gap-3 items-start">
+                            <span className="w-2 h-2 rounded-full bg-[#C85A32] shrink-0 mt-3" />
+                            <p className="m-0 leading-relaxed text-[#D2CEC6]">{bullet}</p>
+                          </div>
+                        ))
+                      ) : isRealSummaryText(article.summary15s) ? (
+                        article.summary15s.split('\n').map((bullet, idx) => (
+                          <div key={idx} className="flex gap-3 items-start">
+                            <span className="w-2 h-2 rounded-full bg-[#C85A32] shrink-0 mt-3" />
+                            <p className="m-0 leading-relaxed text-[#D2CEC6]">{bullet.replace(/^-\s*/, '')}</p>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="m-0 leading-relaxed text-[#D2CEC6] whitespace-pre-line">{article.content}</p>
+                      )}
+                    </div>
+                  )}
 
-                {summaryMode === 'deep' && (
-                  <div
-                    className="leading-relaxed text-[#D2CEC6]"
-                    dangerouslySetInnerHTML={{ __html: article.deepDive || article.summaries?.deepDive || article.summaryDeepDive || article.content }}
-                  />
-                )}
-              </div>
+                  {summaryMode === '100w' && (
+                    <p className="leading-relaxed text-[#D2CEC6] m-0 whitespace-pre-line">
+                      {[article.wordSummary, article.summaries?.oneHundredWord, article.summary100w].find(isRealSummaryText) || article.content}
+                    </p>
+                  )}
+
+                  {summaryMode === 'deep' && (
+                    <div
+                      className="leading-relaxed text-[#D2CEC6] whitespace-pre-line"
+                      dangerouslySetInnerHTML={{
+                        __html:
+                          [article.deepDive, article.summaries?.deepDive, article.summaryDeepDive].find(isRealSummaryText) ||
+                          article.content
+                      }}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

@@ -105,16 +105,30 @@ export default function NewsCard({ article, onBookmarkToggle }) {
       ? 'text-[#6D9F71] bg-[#6D9F71]/15 border-[#6D9F71]/40'
       : 'text-[#D2CEC6] bg-[#181715] border-[#36332E]';
 
-  const previewText = article.bulletPoints?.length
-    ? article.bulletPoints.join(' ')
-    : article.wordSummary || article.summaries?.oneHundredWord || article.summary100w || 'Deep exam-context briefing unavailable.';
-  const previewLabel = article.bulletPoints?.length
+  const isRealSummary = (text) => {
+    if (typeof text !== 'string') return false;
+    const trimmed = text.trim();
+    if (!trimmed) return false;
+    const lower = trimmed.toLowerCase();
+    return !lower.includes('unavailable due to quota limits') && !lower.includes('exhausted their quotas');
+  };
+
+  const validBullets = Array.isArray(article.bulletPoints)
+    ? article.bulletPoints.filter(isRealSummary)
+    : [];
+  const valid100w = [article.wordSummary, article.summaries?.oneHundredWord, article.summary100w].find(isRealSummary);
+  const valid15s = [article.summaries?.fifteenSecond, article.summary15s].find(isRealSummary);
+
+  const previewText = validBullets.length
+    ? validBullets.join(' ')
+    : valid100w || valid15s || 'Open briefing to read and generate 15-sec bullets, 100-word summary & deep dive.';
+  const previewLabel = validBullets.length
     ? 'Bullet summary'
-    : article.wordSummary
+    : valid100w
     ? '100-word summary'
-    : article.summary15s
+    : valid15s
     ? '15-second summary'
-    : 'Brief summary';
+    : 'Exam brief';
 
   return (
     <article
@@ -167,6 +181,10 @@ export default function NewsCard({ article, onBookmarkToggle }) {
             {previewText}
           </p>
           <div className="flex items-center gap-2 flex-wrap font-sans">
+            <span className="text-[11px] text-[#C85A32] font-bold uppercase tracking-wider">
+              {activeExam}
+            </span>
+            <span className="text-[11px] text-[#8E8980]">•</span>
             <span className="text-[11px] text-[#8E8980] font-semibold uppercase tracking-wider">
               {previewLabel}
             </span>

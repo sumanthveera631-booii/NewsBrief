@@ -2,8 +2,8 @@ const RSSParser = require('rss-parser');
 const cheerio = require('cheerio');
 const axios = require('axios');
 const { Resend } = require('resend');
-const { askAI, classifyExamCategories, normalizeExamCategories, categoriesToExamLabels } = require('./ai');
-const { calculatePyqScores, normalizeExamMetrics } = require('../config/pyqPatterns');
+const { classifyExamCategories, categoriesToExamLabels } = require('./ai');
+const { calculatePyqScores } = require('../config/pyqPatterns');
 const Article = require('../models/Article');
 
 const parser = new RSSParser();
@@ -176,21 +176,10 @@ async function runDailyScrapePipeline() {
   let totalProcessed = 0;
   let totalDeduplicated = 0;
 
-  function buildArticleRecord(articleMeta, aiData = {}, aiError = null) {
-    const fallbackSummary15s = 'AI summary unavailable due to quota limits. Review the source article for details.';
-    const fallbackSummary100w = 'AI summary unavailable due to quota limits. The article is saved and will be enriched once AI access is restored.';
-    const fallbackSummaryDeepDive = 'AI deep-dive content could not be generated because the Gemini API quota was exhausted.';
-
-    const summary15s = aiData.summaries?.fifteenSecond || aiData.summary15s || aiData.bulletPoints?.join('\n') || fallbackSummary15s;
-    const summary100w = aiData.wordSummary || aiData.summaries?.oneHundredWord || aiData.summary100w || fallbackSummary100w;
-    const summaryDeepDive = aiData.deepDive || aiData.summaries?.deepDive || aiData.summaryDeepDive || fallbackSummaryDeepDive;
-
-    const aiCategories = normalizeExamCategories(aiData.categories);
-    const categories = aiCategories.length > 0
-      ? aiCategories
-      : classifyExamCategories(articleMeta.title, articleMeta.content);
+  function buildArticleRecord(articleMeta) {
+    const categories = classifyExamCategories(articleMeta.title, articleMeta.content);
     const exams = categoriesToExamLabels(categories);
-    const examMetrics = normalizeExamMetrics(aiData.examMetrics, articleMeta.title, articleMeta.content);
+    const examMetrics = calculatePyqScores(articleMeta.title, articleMeta.content);
     const primaryExam = exams[0] || 'UPSC';
     const primaryMetrics = examMetrics[primaryExam] || examMetrics.UPSC;
 
@@ -205,40 +194,28 @@ async function runDailyScrapePipeline() {
       content: articleMeta.content,
       imp: primaryMetrics.imp,
       prob: primaryMetrics.prob,
-      importanceScore: Number(aiData.importanceScore) || primaryMetrics.imp,
-      examProbabilityScore: Number(aiData.examProbabilityScore) || primaryMetrics.prob,
+      importanceScore: primaryMetrics.imp,
+      examProbabilityScore: primaryMetrics.prob,
       examMetrics,
-      examSyllabusTags: aiData.examSyllabusTags || [],
+      examSyllabusTags: [],
       categories,
-      bulletPoints: aiData.bulletPoints || [],
-      wordSummary: aiData.wordSummary || summary100w,
-      deepDive: aiData.deepDive || summaryDeepDive,
+      bulletPoints: [],
+      wordSummary: '',
+      deepDive: '',
       summaries: {
-        fifteenSecond: summary15s,
-        oneHundredWord: summary100w,
-        deepDive: summaryDeepDive
+        fifteenSecond: '',
+        oneHundredWord: '',
+        deepDive: ''
       },
-      summary15s,
-      summary100w,
-      summaryDeepDive,
-      insights: aiError ? ['AI unavailable due to quota limits.'] : aiData.insights || [],
-      tags: aiData.tags || [],
-      revisionNotes: aiData.revisionNotes || '',
-      quiz: (aiData.quiz || aiData.mcqs || []).map(q => ({
-        question: q.question,
-        options: q.options,
-        correctAnswer: String(q.correctAnswer || ''),
-        explanation: q.explanation
-      })).filter(q => q.question && q.options && q.options.length >= 2 && q.correctAnswer && q.explanation),
-      mcqs: (aiData.mcqs || aiData.quiz || []).map(q => ({
-        question: q.question,
-        options: q.options,
-        correctAnswer: String(q.correctAnswer || ''),
-        explanation: q.explanation
-      })).filter(q => q.question && q.options && q.options.length >= 2 && q.correctAnswer && q.explanation),
-      exams,
-      aiError: aiError ? aiError.message || String(aiError) : undefined,
-      aiRawResponse: aiError ? '' : undefined
+      summary15s: '',
+      summary100w: '',
+      summaryDeepDive: '',
+      insights: [],
+      tags: [],
+      revisionNotes: '',
+      quiz: [],
+      mcqs: [],
+      exams
     };
   }
 
@@ -251,84 +228,7 @@ async function runDailyScrapePipeline() {
       continue;
     }
 
-    console.log(`Generating AI insights for: ${articleMeta.title}`);
-
-    const aiPrompt = `You are a senior academic content director specializing in Indian Competitive Exams (UPSC Civil Services, RBI Grade B, Banking, and SSC CGL exams).
-Analyze the provided real news text and generate a child-friendly explanatory brief written as if for a bright 10-year-old who wants to study smart.
-
-News Source: ${articleMeta.source}
-Title: ${articleMeta.title}
-URL: ${articleMeta.sourceUrl}
-
-Content:
-${articleMeta.content}
-
-Your output must be valid JSON with these keys only:
-{
-  "importanceScore": number (1-100),
-  "examProbabilityScore": number (1-100),
-  "examMetrics": {
-    "UPSC": { "imp": number (15-96), "prob": number (10-94), "pyqTopic": string },
-    "Banking": { "imp": number (15-96), "prob": number (10-94), "pyqTopic": string },
-    "SSC CGL": { "imp": number (15-96), "prob": number (10-94), "pyqTopic": string }
-  },
-  "examSyllabusTags": [string],
-  "categories": [string],
-  "bulletPoints": [string],
-  "wordSummary": string,
-  "deepDive": string,
-  "quiz": [
-    {
-      "question": string,
-      "options": [string],
-      "correctAnswer": string,
-      "explanation": string
-    }
-  ]
-}
-
-Instructions:
-- Keep the tone simple, direct, and analogical.
-- Bullet points should be 4 short, easy sentences that anyone can remember.
-- Word summary should be a clear story in about 100 words.
-- Deep dive should be structured into three sections: Background, Current News, Why it Matters.
-- Categories should include any relevant values from ['upsc', 'banking', 'ssc_cgl'], and can include more than one.
-- Use exam-focused examples and explain why the news matters for each category.
-- Do not invent facts. Stick strictly to the article content and what is already known.
-`;
-
-    let articleRecord;
-    try {
-      const aiResponseStr = await askAI(aiPrompt);
-      let cleanedResponse = aiResponseStr.trim();
-      // Robust cleanup: strip ALL markdown code fences Gemini might wrap around JSON
-      cleanedResponse = cleanedResponse.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-      const aiData = JSON.parse(cleanedResponse);
-      
-      // Ensure correctAnswer is always stored as a string (the answer text)
-      if (aiData.quiz && Array.isArray(aiData.quiz)) {
-        aiData.quiz = aiData.quiz.map(q => ({
-          ...q,
-          correctAnswer: String(q.correctAnswer || '')
-        })).filter(q => q.correctAnswer);
-      }
-      
-      articleRecord = buildArticleRecord(articleMeta, aiData, null);
-    } catch (err) {
-      console.error(`AI Generation failed for ${articleMeta.title}:`, err.message);
-      const fallbackMetrics = calculatePyqScores(articleMeta.title, articleMeta.content);
-      articleRecord = buildArticleRecord(articleMeta, {
-        examSyllabusTags: [],
-        categories: classifyExamCategories(articleMeta.title, articleMeta.content),
-        examMetrics: fallbackMetrics,
-        bulletPoints: [],
-        wordSummary: '',
-        deepDive: '',
-        summaries: {},
-        quiz: [],
-        mcqs: []
-      }, err);
-    }
+    const articleRecord = buildArticleRecord(articleMeta);
 
     try {
       await Article.create(articleRecord);
