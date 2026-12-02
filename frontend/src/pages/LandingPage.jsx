@@ -28,9 +28,7 @@ export default function LandingPage() {
     <div className="relative min-h-screen w-full bg-[#181715] text-[#D2CEC6] flex flex-col justify-between selection:bg-[#C85A32]/30 overflow-x-hidden">
       <header className="sticky top-0 z-40 w-full px-4 sm:px-6 lg:px-10 py-4 glass-panel border-b flex justify-between items-center">
         <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-lg bg-[#C85A32] flex items-center justify-center">
-            <span className="font-serif font-bold text-xl text-[#EFECE6]">N</span>
-          </div>
+          <img src="/logo.svg" alt="NewsBrief" className="h-10 w-10 object-contain shrink-0" />
           <span className="font-serif font-bold text-xl tracking-tight text-[#EFECE6]">
             News<span className="text-[#C85A32]">Brief</span>
           </span>

@@ -48,9 +48,7 @@ export default function LoginPage() {
     <div className="relative min-h-screen w-full bg-[#181715] text-[#D2CEC6] flex items-center justify-center p-4 sm:p-6 overflow-x-hidden">
       <div className="w-full sm:w-[440px] p-6 sm:p-8 rounded-2xl neo-card text-center">
         <div className="flex justify-center mb-6">
-          <div className="w-12 h-12 rounded-xl bg-[#C85A32] flex items-center justify-center">
-            <span className="font-serif font-bold text-2xl text-[#EFECE6]">N</span>
-          </div>
+          <img src="/logo.svg" alt="NewsBrief" className="h-12 w-12 object-contain shrink-0" />
         </div>
 
         <h2 className="text-2xl sm:text-3xl font-serif font-bold text-[#EFECE6] mb-2">

@@ -29,9 +29,7 @@ export default function DesktopSidebar() {
           onClick={() => navigate('/dashboard')}
           className="flex items-center gap-3 cursor-pointer mb-7 w-full text-left min-h-[40px]"
         >
-          <div className="w-10 h-10 rounded-lg bg-[#C85A32] flex items-center justify-center shrink-0">
-            <span className="font-serif font-bold text-xl text-[#EFECE6]">N</span>
-          </div>
+          <img src="/logo.svg" alt="NewsBrief" className="h-10 w-10 object-contain shrink-0" />
           <span className="font-serif font-bold text-xl tracking-tight text-[#EFECE6]">
             News<span className="text-[#C85A32]">Brief</span>
           </span>

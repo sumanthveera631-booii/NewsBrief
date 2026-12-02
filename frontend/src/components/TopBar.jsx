@@ -21,9 +21,7 @@ export default function TopBar() {
         onClick={() => navigate('/dashboard')}
         className="flex items-center gap-2 cursor-pointer lg:hidden min-h-[40px]"
       >
-        <div className="w-9 h-9 rounded-lg bg-[#C85A32] flex items-center justify-center shrink-0">
-          <span className="font-serif font-bold text-lg text-[#EFECE6]">N</span>
-        </div>
+        <img src="/logo.svg" alt="NewsBrief" className="h-9 w-9 object-contain shrink-0" />
         <span className="font-serif font-bold text-base tracking-tight hidden sm:inline-block text-[#EFECE6]">
           News<span className="text-[#C85A32]">Brief</span>
         </span>
