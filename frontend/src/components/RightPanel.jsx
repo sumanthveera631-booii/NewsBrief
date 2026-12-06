@@ -39,7 +39,7 @@ export default function RightPanel() {
   const streak = user?.currentStreak || 0;
 
   return (
-    <aside className="hidden xl:flex flex-col gap-5 h-[calc(100vh-32px)] sticky top-4 overflow-y-auto no-scrollbar">
+    <aside className="hidden xl:flex flex-col gap-5 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] shrink-0 overflow-y-auto no-scrollbar">
       <div className="neo-card p-5">
         <h3 className="font-sans font-extrabold text-sm text-[#EFECE6] mb-4 flex items-center gap-2 uppercase tracking-wider">
           <Target className="w-4 h-4 text-[#D4A359]" />

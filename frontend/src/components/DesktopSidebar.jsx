@@ -22,7 +22,7 @@ export default function DesktopSidebar() {
   ];
 
   return (
-    <aside className="hidden lg:flex flex-col h-[calc(100vh-32px)] sticky top-4 neo-card overflow-hidden">
+    <aside className="hidden lg:flex flex-col lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] shrink-0 neo-card overflow-y-auto no-scrollbar">
       <div className="p-5 pb-2">
         <button
           type="button"
