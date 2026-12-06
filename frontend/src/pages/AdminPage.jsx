@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ShieldAlert, Database, Cpu, Activity, RefreshCw, Terminal } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
+import BrandLoader from '../components/BrandLoader';
 
 export default function AdminPage() {
   const { status, user } = useAuth();
@@ -77,8 +78,7 @@ export default function AdminPage() {
   if (status === 'loading' || loading) {
     return (
       <div className="min-h-screen bg-[#181715] flex flex-col items-center justify-center">
-        <div className="w-8 h-8 border-3 border-[#C85A32] border-t-transparent rounded-full animate-spin" />
-        <span className="text-xs text-[#8E8980] font-bold uppercase tracking-wider mt-3">Loading System Metrics...</span>
+        <BrandLoader size="lg" label="Loading System Metrics..." />
       </div>
     );
   }
@@ -122,7 +122,7 @@ export default function AdminPage() {
           className="min-h-[40px] min-w-[40px] p-2 rounded-lg neo-btn cursor-pointer disabled:opacity-50 flex items-center justify-center"
           title="Refresh Metrics"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className="w-4 h-4" />
         </button>
       </header>
 

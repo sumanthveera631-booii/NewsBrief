@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import BrandLoader from '../components/BrandLoader';
 
 export default function LoginPage() {
   const { status, loginGoogle, loginLocal, registerLocal, user } = useAuth();
@@ -59,9 +60,8 @@ export default function LoginPage() {
         </p>
 
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-6 gap-3">
-            <div className="w-8 h-8 rounded-full border-4 border-[#C85A32] border-t-transparent animate-spin" />
-            <span className="text-xs text-[#8E8980] font-medium">Securing session...</span>
+          <div className="flex flex-col items-center justify-center py-6">
+            <BrandLoader size="md" label="Securing session..." />
           </div>
         ) : (
           <div className="flex flex-col gap-4">

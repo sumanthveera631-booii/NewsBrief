@@ -4,6 +4,7 @@ import { ArrowLeft, Bookmark, Sparkles, AlertCircle, ZoomIn, ZoomOut, Eye, EyeOf
 import { useAppStore } from '../store/appStore';
 import { useAuth } from '../context/AuthContext';
 import AIDrawer from '../components/AIDrawer';
+import BrandLoader from '../components/BrandLoader';
 import { apiFetch } from '../utils/api';
 
 function isRealSummaryText(value) {
@@ -171,10 +172,7 @@ export default function ArticlePage() {
   if (status === 'loading' || loading) {
     return (
       <div className="min-h-screen bg-[#181715] text-[#EFECE6] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-3 border-[#C85A32] border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs text-[#8E8980] font-bold uppercase tracking-wider">Opening Reader...</span>
-        </div>
+        <BrandLoader size="lg" label="Opening Reader..." />
       </div>
     );
   }
@@ -312,14 +310,18 @@ export default function ArticlePage() {
 
             <div className="p-6 sm:p-8 rounded-2xl neo-card select-text">
               {generatingSummaries ? (
-                <div className="space-y-4 animate-pulse" aria-label="Generating AI summaries">
-                  <div className="text-xs font-sans font-bold uppercase tracking-wider text-[#D4A359]">
-                    Generating 15-sec bullets, 100-word summary &amp; deep dive...
+                <div className="space-y-4" aria-label="Generating AI summaries">
+                  <BrandLoader
+                    size="sm"
+                    label="Generating 15-sec bullets, 100-word summary & deep dive..."
+                    className="py-2"
+                  />
+                  <div className="space-y-3 animate-pulse">
+                    <div className="h-4 w-11/12 bg-[#36332E] rounded" />
+                    <div className="h-4 w-full bg-[#36332E] rounded" />
+                    <div className="h-4 w-9/12 bg-[#36332E] rounded" />
+                    <div className="h-4 w-10/12 bg-[#36332E] rounded" />
                   </div>
-                  <div className="h-4 w-11/12 bg-[#36332E] rounded" />
-                  <div className="h-4 w-full bg-[#36332E] rounded" />
-                  <div className="h-4 w-9/12 bg-[#36332E] rounded" />
-                  <div className="h-4 w-10/12 bg-[#36332E] rounded" />
                 </div>
               ) : (
                 <div className="serif-article text-[#D2CEC6]" style={{ fontSize: `${fontSize}px` }}>

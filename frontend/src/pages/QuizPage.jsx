@@ -5,6 +5,7 @@ import confetti from 'canvas-confetti';
 import { useAppStore, formatExamLabel } from '../store/appStore';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
+import BrandLoader from '../components/BrandLoader';
 
 export default function QuizPage() {
   const { status, update } = useAuth();
@@ -181,8 +182,7 @@ export default function QuizPage() {
   if (status === 'loading' || loading) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-        <div className="w-8 h-8 border-3 border-[#C85A32] border-t-transparent rounded-full animate-spin" />
-        <span className="text-xs text-[#8E8980] font-bold uppercase tracking-wider mt-3">Compiling Daily Quiz...</span>
+        <BrandLoader size="lg" label="Compiling Daily Quiz..." />
       </div>
     );
   }

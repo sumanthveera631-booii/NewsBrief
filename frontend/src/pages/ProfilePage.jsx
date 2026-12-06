@@ -4,6 +4,7 @@ import { User, Flame, Award, CheckCircle, HelpCircle, Trophy, LogOut, Sparkles }
 import { formatExamLabel } from '../store/appStore';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
+import BrandLoader from '../components/BrandLoader';
 
 export default function ProfilePage({ defaultTab = 'bookmarks' }) {
   const { status, signOut } = useAuth();
@@ -51,8 +52,7 @@ export default function ProfilePage({ defaultTab = 'bookmarks' }) {
   if (status === 'loading' || loading) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-        <div className="w-8 h-8 border-3 border-[#C85A32] border-t-transparent rounded-full animate-spin" />
-        <span className="text-xs text-[#8E8980] font-bold uppercase tracking-wider mt-3">Syncing Profile Details...</span>
+        <BrandLoader size="lg" label="Syncing Profile Details..." />
       </div>
     );
   }

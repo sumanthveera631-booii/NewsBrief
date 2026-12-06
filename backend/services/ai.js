@@ -170,12 +170,12 @@ function collectEnvKeys(numberedNames, legacyFallbackName) {
   return keys;
 }
 
-async function callGeminiWithKey(apiKey, userMessage) {
+async function callGeminiWithKey(apiKey, userMessage, systemInstruction) {
   // Uses native Google Generative AI SDK so AQ.-prefixed keys authenticate properly
   const genAI = new GoogleGenerativeAI(apiKey);
   const model = genAI.getGenerativeModel({
     model: 'gemini-2.5-flash',
-    systemInstruction: SYSTEM_INSTRUCTION
+    systemInstruction
   });
 
   const result = await model.generateContent({
@@ -183,14 +183,14 @@ async function callGeminiWithKey(apiKey, userMessage) {
     generationConfig: { temperature: 0.2 }
   });
 
-  return cleanAndParseJSON(result.response.text());
+  return result.response.text();
 }
 
-async function callOpenAICompatibleProvider({ endpoint, model, apiKey, userMessage, maxTokens, extraHeaders = {} }) {
+async function callOpenAICompatibleProvider({ endpoint, model, apiKey, systemInstruction, userMessage, maxTokens, extraHeaders = {} }) {
   const body = {
     model,
     messages: [
-      { role: 'system', content: SYSTEM_INSTRUCTION },
+      { role: 'system', content: systemInstruction },
       { role: 'user', content: userMessage }
     ],
     temperature: 0.2
@@ -217,18 +217,15 @@ async function callOpenAICompatibleProvider({ endpoint, model, apiKey, userMessa
     throw new Error('Malformed provider response');
   }
 
-  return cleanAndParseJSON(content);
+  return content;
 }
 
-// 2. High-Availability 5-Tier Fallback Architecture (9 keys + Local PYQ Fallback)
-async function generateEnrichedContentWithFallback(title, rawText) {
-  const userMessage = `Title: ${title}\n\nContent:\n${rawText}`;
-
+async function runWithFallbackTiers(userMessage, systemInstruction, transform = (text) => text) {
   const tiers = [
     {
       label: 'Gemini',
       keys: collectEnvKeys(['GEMINI_API_KEY_1', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3'], 'GEMINI_API_KEY'),
-      invoke: (apiKey) => callGeminiWithKey(apiKey, userMessage)
+      invoke: (apiKey) => callGeminiWithKey(apiKey, userMessage, systemInstruction)
     },
     {
       label: 'Groq',
@@ -237,6 +234,7 @@ async function generateEnrichedContentWithFallback(title, rawText) {
         endpoint: 'https://api.groq.com/openai/v1/chat/completions',
         model: 'llama-3.1-8b-instant',
         apiKey,
+        systemInstruction,
         userMessage,
         maxTokens: 2500
       })
@@ -248,6 +246,7 @@ async function generateEnrichedContentWithFallback(title, rawText) {
         endpoint: 'https://api.mistral.ai/v1/chat/completions',
         model: 'mistral-large-latest',
         apiKey,
+        systemInstruction,
         userMessage
       })
     },
@@ -258,6 +257,7 @@ async function generateEnrichedContentWithFallback(title, rawText) {
         endpoint: 'https://openrouter.ai/api/v1/chat/completions',
         model: 'openrouter/auto',
         apiKey,
+        systemInstruction,
         userMessage,
         maxTokens: 2500,
         extraHeaders: {
@@ -271,12 +271,41 @@ async function generateEnrichedContentWithFallback(title, rawText) {
   for (const tier of tiers) {
     for (const { name, value } of tier.keys) {
       try {
-        const parsed = await tier.invoke(value);
-        return formatEnrichedOutput(parsed, title, rawText);
+        const rawText = await tier.invoke(value);
+        const transformed = transform(rawText);
+        return { ok: true, data: transformed };
       } catch (err) {
         console.warn(`[AI Warning] ${tier.label} (${name}) failed: ${err.message}`);
       }
     }
+  }
+
+  return { ok: false, data: null };
+}
+
+// Plain-text/markdown generation for interactive AI study drawer prompts
+async function generateTextWithFallback(systemInstruction, userMessage) {
+  const result = await runWithFallbackTiers(userMessage, systemInstruction, (text) => {
+    const cleaned = String(text || '').trim();
+    if (!cleaned) throw new Error('Empty AI text response');
+    return cleaned;
+  });
+
+  if (result.ok) {
+    return { success: true, text: result.data };
+  }
+
+  console.error('[AI Error] All 4 AI provider tiers exhausted for text prompt.');
+  return { success: false, aiUnavailable: true, text: '' };
+}
+
+// 2. High-Availability 5-Tier Fallback Architecture (9 keys + Local PYQ Fallback)
+async function generateEnrichedContentWithFallback(title, rawText) {
+  const userMessage = `Title: ${title}\n\nContent:\n${rawText}`;
+  const result = await runWithFallbackTiers(userMessage, SYSTEM_INSTRUCTION, cleanAndParseJSON);
+
+  if (result.ok) {
+    return formatEnrichedOutput(result.data, title, rawText);
   }
 
   console.error('[AI Error] All 4 AI provider tiers exhausted. Falling back to local PYQ scorer.');
@@ -325,6 +354,7 @@ async function askAI(legacyPrompt) {
 
 module.exports = { 
   generateEnrichedContentWithFallback, 
+  generateTextWithFallback,
   askAI,
   cleanAndParseJSON,
   normalizeExamCategories,

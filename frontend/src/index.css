@@ -171,3 +171,41 @@ select option {
 .serif-article p {
   margin-bottom: 1.35rem;
 }
+
+/* Branded "N" Monogram Loader Animations */
+@keyframes nb-draw-n {
+  0% {
+    stroke-dasharray: 140;
+    stroke-dashoffset: 140;
+    opacity: 0.55;
+  }
+  50% {
+    stroke-dasharray: 140;
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dasharray: 140;
+    stroke-dashoffset: -140;
+    opacity: 0.55;
+  }
+}
+
+@keyframes nb-aura-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.1);
+  }
+}
+
+.nb-draw-n {
+  animation: nb-draw-n 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.nb-aura-pulse {
+  animation: nb-aura-pulse 1.8s ease-in-out infinite;
+}

@@ -4,6 +4,7 @@ import { Calendar, CheckCircle2, AlertCircle, ArrowRight, BookmarkCheck, BookOpe
 import { useAppStore } from '../store/appStore';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
+import BrandLoader from '../components/BrandLoader';
 
 export default function RevisionPage() {
   const { status, user, update } = useAuth();
@@ -90,8 +91,7 @@ export default function RevisionPage() {
   if (status === 'loading' || loading) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-        <div className="w-8 h-8 border-3 border-[#C85A32] border-t-transparent rounded-full animate-spin" />
-        <span className="text-xs text-[#8E8980] font-bold uppercase tracking-wider mt-3">Syncing Spaced Repetition...</span>
+        <BrandLoader size="lg" label="Syncing Spaced Repetition..." />
       </div>
     );
   }

@@ -4,6 +4,7 @@ import { Search, X, RotateCcw, AlertCircle, Newspaper } from 'lucide-react';
 import { useAppStore, EXAM_OPTIONS, formatExamLabel } from '../store/appStore';
 import { useAuth } from '../context/AuthContext';
 import NewsCard from '../components/NewsCard';
+import BrandLoader from '../components/BrandLoader';
 import { apiFetch } from '../utils/api';
 
 function getISTDateStrings() {
@@ -148,8 +149,7 @@ export default function DashboardPage() {
   if (status === 'loading') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-        <div className="w-10 h-10 border-4 border-[#C85A32] border-t-transparent rounded-full animate-spin" />
-        <span className="text-xs text-[#8E8980] font-bold uppercase tracking-wider mt-3">Syncing...</span>
+        <BrandLoader size="lg" label="Syncing..." />
       </div>
     );
   }
@@ -169,11 +169,10 @@ export default function DashboardPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => handleExamChange(tab.id)}
-                className={`min-h-[40px] px-2 py-2.5 text-xs font-extrabold uppercase rounded-lg transition-colors duration-150 border cursor-pointer ${
-                  isActive
+                className={`min-h-[40px] px-2 py-2.5 text-xs font-extrabold uppercase rounded-lg transition-colors duration-150 border cursor-pointer ${isActive
                     ? 'bg-[#C85A32] border-[#C85A32] text-[#EFECE6]'
                     : 'border-transparent text-[#8E8980] hover:text-[#EFECE6] hover:bg-[#181715]'
-                }`}
+                  }`}
               >
                 {tab.label}
               </button>
@@ -195,11 +194,10 @@ export default function DashboardPage() {
               setDateFilter(d.id);
               if (d.id !== 'previous') setSelectedDate('');
             }}
-            className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors border cursor-pointer ${
-              dateFilter === d.id
+            className={`min-h-[40px] px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors border cursor-pointer ${dateFilter === d.id
                 ? 'bg-[#D4A359]/15 text-[#D4A359] border-[#D4A359]/50'
                 : 'bg-[#23211E] text-[#8E8980] border-[#36332E] hover:text-[#EFECE6]'
-            }`}
+              }`}
           >
             {d.label}
           </button>

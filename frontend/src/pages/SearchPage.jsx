@@ -4,6 +4,7 @@ import { Search as SearchIcon, X, Filter, RotateCcw, ChevronLeft, ChevronRight, 
 import { useAppStore, EXAM_OPTIONS, formatExamLabel } from '../store/appStore';
 import { useAuth } from '../context/AuthContext';
 import NewsCard from '../components/NewsCard';
+import BrandLoader from '../components/BrandLoader';
 import { apiFetch } from '../utils/api';
 
 export default function SearchPage() {
@@ -118,8 +119,7 @@ export default function SearchPage() {
   if (status === 'loading') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-        <div className="w-8 h-8 border-3 border-[#C85A32] border-t-transparent rounded-full animate-spin" />
-        <span className="text-xs text-[#8E8980] font-bold uppercase tracking-wider mt-3">Syncing Search Engine...</span>
+        <BrandLoader size="lg" label="Syncing Search Engine..." />
       </div>
     );
   }
