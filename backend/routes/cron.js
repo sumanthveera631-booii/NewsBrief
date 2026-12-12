@@ -15,30 +15,30 @@ function handleCronTrigger(req, res) {
   const queryToken = String(req.query.secret || req.query.key || req.query.token || '').trim();
   const token = headerToken || bearerToken || queryToken;
 
-  const isAdminSession = req.isAuthenticated && req.isAuthenticated() && req.user?.email === process.env.ADMIN_EMAIL;
-  const isValidToken = Boolean(token && token === cronSecret);
-
-  if (!isAdminSession && !isValidToken) {
-    return res.status(401).json({ ok: false });
+  if (!token || token !== cronSecret) {
+    return res.status(401).set('Content-Type', 'application/json').end('{"ok":false}');
   }
 
   if (isCronRunning) {
-    return res.status(200).json({ ok: true, status: 'running' });
+    return res.status(200).set('Content-Type', 'application/json').end('{"ok":true,"status":"running"}');
   }
 
   isCronRunning = true;
-  res.status(202).json({ ok: true, status: 'started' });
+  res.status(202).set('Content-Type', 'application/json').end('{"ok":true,"status":"started"}');
 
-  Promise.resolve()
-    .then(() => runDailyScrapePipeline())
-    .catch((err) => console.error('[Cron] Background pipeline error:', err))
-    .finally(() => {
+  setImmediate(async () => {
+    try {
+      await runDailyScrapePipeline();
+    } catch (err) {
+      console.error('[Cron Error]', err);
+    } finally {
       isCronRunning = false;
-    });
+    }
+  });
 }
 
-// @route   POST /api/cron/run (and GET/POST /api/cron/daily)
-// @desc    Trigger the RSS scraping & AI pipeline via CRON_SECRET or admin session
-router.all(['/run', '/daily'], handleCronTrigger);
+// @route   GET/POST /api/cron/run
+// @desc    Trigger the RSS scraping & PYQ pipeline via CRON_SECRET with a hard-capped JSON response
+router.all('/run', handleCronTrigger);
 
 module.exports = router;

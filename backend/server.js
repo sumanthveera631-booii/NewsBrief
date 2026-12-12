@@ -44,6 +44,9 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Exclusive cron trigger registered before session/auth middlewares
+app.use('/api/cron', require('./routes/cron'));
+
 // Express Session Middleware
 app.use(session({
   secret: process.env.SESSION_SECRET || 'fallback_secret_key',
@@ -78,7 +81,6 @@ app.use('/api/revision', require('./routes/revision'));
 app.use('/api/ai', require('./routes/ai'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/admin', require('./routes/test'));
-app.use('/api/cron', require('./routes/cron'));
 
 // Connect to MongoDB and start server once ready
 connectDB()
