@@ -4,7 +4,9 @@ const router = express.Router();
 
 const cronSecret = process.env.CRON_SECRET || 'default-cron-secret-key';
 
-async function handleCronTrigger(req, res) {
+let isCronRunning = false;
+
+function handleCronTrigger(req, res) {
   const authHeader = req.headers.authorization || '';
   const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const headerToken = typeof req.headers['x-cron-secret'] === 'string'
@@ -17,19 +19,22 @@ async function handleCronTrigger(req, res) {
   const isValidToken = Boolean(token && token === cronSecret);
 
   if (!isAdminSession && !isValidToken) {
-    return res.status(401).json({ success: false, error: 'Unauthorized' });
+    return res.status(401).json({ ok: false });
   }
 
-  try {
-    const pipelineResult = await runDailyScrapePipeline();
-    if (!pipelineResult.success) {
-      return res.status(500).json({ success: false, error: pipelineResult.error });
-    }
-    return res.json({ success: true, ...pipelineResult });
-  } catch (error) {
-    console.error('Manual cron trigger failed:', error);
-    return res.status(500).json({ success: false, error: 'Pipeline execution failed' });
+  if (isCronRunning) {
+    return res.status(200).json({ ok: true, status: 'running' });
   }
+
+  isCronRunning = true;
+  res.status(202).json({ ok: true, status: 'started' });
+
+  Promise.resolve()
+    .then(() => runDailyScrapePipeline())
+    .catch((err) => console.error('[Cron] Background pipeline error:', err))
+    .finally(() => {
+      isCronRunning = false;
+    });
 }
 
 // @route   POST /api/cron/run (and GET/POST /api/cron/daily)
