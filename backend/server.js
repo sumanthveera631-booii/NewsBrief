@@ -6,9 +6,6 @@ const MongoStore = require('connect-mongo');
 const passport = require('passport');
 const connectDB = require('./config/db');
 
-// Import pipeline functions BEFORE they are used
-const { scheduleDailyScrape, ensureInitialScrape } = require('./cron/pipeline');
-
 // Initialize Express app
 const app = express();
 app.set('trust proxy', 1);
@@ -37,6 +34,15 @@ app.use(cors({
 }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Lightweight warm-up health check (before session/auth middleware — zero DB/AI calls)
+app.get('/api/health', (req, res) => {
+  return res.status(200).json({
+    ok: true,
+    status: 'awake',
+    timestamp: new Date().toISOString()
+  });
+});
 
 // Express Session Middleware
 app.use(session({
@@ -78,15 +84,9 @@ app.use('/api/cron', require('./routes/cron'));
 connectDB()
   .then(() => {
     console.log('MongoDB connected successfully.');
-    scheduleDailyScrape();
 
-    app.listen(PORT, async () => {
+    app.listen(PORT, () => {
       console.log(`Server listening on port ${PORT}`);
-      try {
-        await ensureInitialScrape();
-      } catch (startupError) {
-        console.error('[STARTUP ERROR] Initial scrape check failed:', startupError);
-      }
     });
   })
   .catch((err) => {
